@@ -1,0 +1,4 @@
+library: profiling
+licence: MIT OR Apache-2.0
+from: https://github.com/aclysma/profiling, the repository's own LICENSE-MIT and LICENSE-APACHE as at commit
+  8271551172eb6fa4cba47369aedd93790c623df9 (the one profiling 1.0.18 names).

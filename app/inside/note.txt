@@ -1,0 +1,5 @@
+# SH Studio's X Note page: the window's note (Continue and Skip), relative to the window.
+# size: a factor of today's size; x, y: the share of the room the note can move in (1, 1: the bottom right).
+size = 1.75
+x = 1.0000
+y = 1.0000

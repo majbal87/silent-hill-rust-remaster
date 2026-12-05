@@ -1,0 +1,5 @@
+library: hexf-parse
+licence: CC0-1.0
+from: https://github.com/lifthrasiir/hexf. The package states CC0-1.0 (its makers give it to the public domain, which
+  asks for no notice) and neither it nor the repository at the commit it names (4225763d) carries a notice file. Kept
+  here so the library is not passed over: the repository's own LICENSE as on its master branch (Dec 3, 2026).

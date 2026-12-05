@@ -1,0 +1,21 @@
+The libraries of the objc2 project whose packages carry no notice file.
+library: block2
+library: dispatch2
+library: objc-sys
+library: objc2
+library: objc2-app-kit
+library: objc2-core-data
+library: objc2-core-foundation
+library: objc2-core-image
+library: objc2-encode
+library: objc2-exception-helper
+library: objc2-foundation
+library: objc2-metal
+library: objc2-quartz-core
+licence: MIT
+licence: Zlib OR Apache-2.0 OR MIT
+from: https://github.com/madsmtm/objc2, the repository's own two files. LICENSE.txt as at commit
+  4fc083f1c6d6784577e38b0ee8dbd344481e2fd2: the MIT licence's text (the same file at 5237cbf0 and e282618b, the commits
+  the 0.2 and 0.5 packages name). LICENSE.md as at d7d2fa23ceaa5e6096c923b081040e5d81b3b9df: what the repository carries
+  since (the same file at the commits the newer packages name). It says which licence each library is under and holds no
+  licence text, so the MIT text stays beside it; where it offers three licences, MIT is the one taken.

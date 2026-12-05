@@ -1,0 +1,24 @@
+[package]
+name = "engine-gpu"
+version.workspace = true
+edition.workspace = true
+
+# The renderer: the graphics card draws the real 3D scene the game hands over (engine::scene) and its 2D canvas
+# (engine::draw2d), from the meshes, pictures and skeletons the disc reader wrote (engine::assets). No window here:
+# the app hands it a window's picture; the tests draw offscreen.
+[lib]
+name = "gpu"
+
+# wgpu 25.0.2: the newest that builds from the local cargo cache (wgpu 30.0.1 is cached, but its wgpu-core, wgpu-hal
+# and naga 30 are not).
+[dependencies]
+engine.workspace = true
+wgpu = { version = "=25.0.2", default-features = false, features = ["metal", "wgsl"] }
+# The grounding's baked rooms' files (gpu::ground `write_room`, `read_room`).
+zstd.workspace = true
+
+# PNG pictures of what the tests drew, saved only when ENGINE_GPU_PICTURES names a folder.
+[dev-dependencies]
+png = "0.17.16"
+# The narrowing's proof (tests/reads.rs): naga itself, the version wgpu 25.0.2 uses, with the reader and the compactor.
+naga = { version = "=25.0.1", features = ["wgsl-in", "msl-out", "compact"] }

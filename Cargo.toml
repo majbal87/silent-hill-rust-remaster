@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["engine/core", "engine/platform", "engine/sound", "engine/gpu", "game", "convert", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+engine = { path = "engine/core" }
+game = { path = "game", package = "game" }
+zstd = "0.14"
+serde_json = "1"
+libc = "0.2"
+
+# wgpu-hal 25.0.2 as published, less its one lock on the Metal device (wgpu 28 did the same, #8168): the picture's own
+# thread no longer waits while another thread compiles a program; and each program made only for the pipeline constants
+# its stage reads (wgpu 26 did the same): a setting a stage never reads no longer makes its program again. The lines that
+# differ: vendor/wgpu-hal-25.0.2.md.
+# Drop this patch and the folder when wgpu moves to 28 or later.
+[patch.crates-io]
+wgpu-hal = { path = "vendor/wgpu-hal-25.0.2" }
+
+# The release build at the compiler's strongest setting: the whole program optimised as one at link time, each crate
+# compiled as one unit (slower to build; the same program, faster: proven by the whole-game replay).
+[profile.release]
+lto = "fat"
+codegen-units = 1

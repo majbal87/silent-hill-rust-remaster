@@ -1,0 +1,60 @@
+# Each place this design can sit: [its name], then
+#   bone  = the bone it hangs on (hips: it carries his belt)
+#   at    = where its origin (the centre of the radio's back) is, centimetres in the bone's own axes. The hips bone
+#           faces his back: its "left" is his right and its "forward" his back (at = 7 ... -11: 7 cm to his RIGHT,
+#           11 cm toward his FRONT)
+#   turn  = its turn there, degrees: tipped down, turned (toward the bone's left: his right), rolled
+#   size  = 1 its own size
+#   about = a line on it
+#   pocket = (a back pocket) the radio's neck, its own centimetres: in the pocket the pocket of his trousers covers it
+#           below that; the page's In the back pocket / Outside the pocket chooses
+#   holder = trousers: the pocket is his trousers' back pocket
+# Made by port/tools/scripts/on_harry_designs.py: its body's top under his jacket's hem (as low as the hem swings when
+# he walks; in a back pocket, down in it to its neck), its back turned to lie on his body there and moved out until it
+# rests on him (standing).
+
+[Back pocket, right]
+bone = hips
+at = 6 -8 10.1
+turn = -15 11 0
+size = 1
+about = In the back pocket of his jeans on his right, its top and antenna out: in it or clipped over its edge.
+pocket = 1.25
+holder = trousers
+
+[Back pocket, left]
+bone = hips
+at = -6 -8 10
+turn = -15 -11 0
+size = 1
+about = In the back pocket of his jeans on his left, its top and antenna out: in it or clipped over its edge.
+pocket = 1.25
+holder = trousers
+
+[Back left]
+bone = hips
+at = -7 -6.8 9.6
+turn = -15 -14 0
+size = 1
+about = Clipped to the back of his belt on his left, its face out behind him.
+
+[Back right]
+bone = hips
+at = 7 -6.8 9.6
+turn = -15 13 0
+size = 1
+about = Clipped to the back of his belt on his right, its face out behind him.
+
+[Belt front right]
+bone = hips
+at = 9 -7.8 -7.8
+turn = -3 162 0
+size = 1
+about = Clipped to the front of his belt on his right, over his trouser pocket.
+
+[Belt front left]
+bone = hips
+at = -9 -7.8 -8.1
+turn = -3 197 0
+size = 1
+about = Clipped to the front of his belt on his left, over his trouser pocket.

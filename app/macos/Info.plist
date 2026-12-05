@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The packaged app's own id (tools/pack-app.sh and tools/dev-app.sh set it again from APP_NAME); never the id of one of the owner's own games. -->
+	<key>CFBundleIdentifier</key><string>local.silent-hill-rust-remaster</string>
+	<key>CFBundleName</key><string>Silent Hill Rust Remaster</string>
+	<key>CFBundleExecutable</key><string>silent-hill-remaster</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<!-- The icon: made on this Mac from the player's own title picture (tools/dev-app.sh), never shipped. -->
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<!-- A game: the Mac's Game Mode (full screen) gives it the cores and the graphics card first. -->
+	<key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+	<key>LSSupportsGameMode</key><true/>
+	<!-- The lowest macOS: the programs the app carries are made for macOS 14 (engine/gpu/src/programs.rs), and no run was ever made below it; an older Mac says so itself. -->
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+</dict>
+</plist>

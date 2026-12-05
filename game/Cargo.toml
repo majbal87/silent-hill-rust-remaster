@@ -1,0 +1,20 @@
+[package]
+name = "game"
+version.workspace = true
+edition.workspace = true
+
+# Silent Hill's kept logic and its data types (design section 4), calling the engine's services directly. It never
+# sees a window, a device or a thread.
+[lib]
+name = "game"
+
+[dependencies]
+engine.workspace = true
+zstd = "0.14"
+
+[features]
+# The comparison build only (Part 2): records the game's steps, the music's voices and holds the save list's read, to
+# compare the game's named values step by step against Version 1, and notes where each random number is drawn. The
+# comparing run (by default) gives ours Version 1's seed and time step at every paired tick, after ours has written its
+# own: a value matching there holds on Version 1's numbers and time, not on the presses alone. Never in the shipped game.
+compare = []

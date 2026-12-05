@@ -1,0 +1,59 @@
+# Each place this design can sit: [its name], then
+#   bone  = the bone it hangs on (chest, hips, left shoulder, ... or its number)
+#   at    = where its origin (the lens's centre) is, centimetres in the bone's own axes: to his left, up, forward
+#   turn  = its turn there, degrees: tipped down, turned to his left, rolled
+#   size  = 1 its own size
+#   hold  = the design's point (its own centimetres) that holds on to him there: it stays put when the page makes the
+#           design smaller or larger
+#   pocket = (a breast pocket) the design's neck, its own centimetres: in the pocket a pocket of his jacket covers
+#           it below that; the page's In the pocket / Outside the pocket chooses
+#   holder = case: the pocket of his jacket (from his texture's own pocket)
+#   about = a line on it
+# The game's light point is chest at 8 28 12; his breast pockets' edges 29 up, 7.5 across. Made by
+# port/tools/scripts/on_harry_designs.py (its placements' rules there), standing.
+
+[Left breast pocket]
+# The owner, Nov 15 7:55 pm: at his 85% the lens 2 cm straight behind the game's light point (chest 8.2 28.1 11.7),
+# the light clear in front of the glass. Set by hand; on_harry_designs.py keeps it.
+bone = chest
+at = 8.2 28.39 10.37
+turn = 0 0 0
+size = 1
+hold = 0 -1.76 -4.31
+about = At his left breast pocket, its head over the pocket's edge: in the pocket or clipped outside it.
+pocket = -1.76
+holder = case
+
+[Right breast pocket]
+bone = chest
+at = -7.5 30.8 12.1
+turn = 0 0 0
+size = 1
+hold = 0 -1.76 -4.31
+about = At his right breast pocket, its head over the pocket's edge: in the pocket or clipped outside it.
+pocket = -1.76
+holder = case
+
+[Middle of the chest]
+bone = chest
+at = 0 27 13.9
+turn = 0 0 0
+size = 1
+hold = 0 0 -4.45
+about = On the jacket's front between the pockets, where a strap or the zip would hold it.
+
+[Left shoulder strap]
+bone = chest
+at = 11 36 12.7
+turn = 6 -8 0
+size = 1
+hold = 0 0 -4.45
+about = High on his left shoulder, as a soldier wears one on his webbing, a little tipped down and in.
+
+[Left pocket, aimed as the game aims]
+bone = chest
+at = 8 28 14.2
+turn = 15 0 0
+size = 1
+hold = 0 0 -4.45
+about = On his left breast pocket tipped down 15 degrees: the lens looks where the game's light shines.

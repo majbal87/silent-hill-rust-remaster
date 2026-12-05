@@ -1,0 +1,4 @@
+library: malloc_buf
+licence: MIT
+from: https://github.com/SSheldon/malloc_buf, the repository's own LICENSE as on its master branch (Dec 3, 2026; the
+  package names no commit).

@@ -1,0 +1,13 @@
+[package]
+name = "engine-sound"
+version.workspace = true
+edition.workspace = true
+
+# The sound: renders what the mixer's face asks for, in floating point at any output rate, and plays it on the
+# device. The renderer is a plain function of the stores and each step's commands, so it tests offline.
+[lib]
+name = "engine_sound"
+
+[dependencies]
+engine.workspace = true
+cpal = "0.15"

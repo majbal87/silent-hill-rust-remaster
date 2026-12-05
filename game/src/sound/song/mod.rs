@@ -1,0 +1,19 @@
+//! The song reader (U8a): a song's events and its state.
+
+mod reader;
+mod songs;
+
+pub use songs::Songs;
+pub use songs::{Channel, SongEvent, Status};
+
+use crate::World;
+
+/// Starts song `song` from its first event.
+pub fn start(world: &mut World, song: i32) {
+    songs::start(world, song)
+}
+
+/// Reads song `song`'s events due at its next tick.
+pub fn read_tick(world: &mut World, song: usize) {
+    reader::read_tick(world, song)
+}

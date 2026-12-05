@@ -1,0 +1,3 @@
+name = The game's own
+item = Radio
+about = The pocket radio from the game's item screen (ITEM/UNQE1.TMD and its texture, red as the game has it), stood up, 8.5 cm tall, its antenna raised.

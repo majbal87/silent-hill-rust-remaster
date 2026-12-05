@@ -1,0 +1,6 @@
+library: block
+library: dispatch
+licence: MIT
+from: the packages state the MIT licence and name Steven Sheldon as their author; their repositories
+  (https://github.com/SSheldon/rust-block, https://github.com/SSheldon/rust-dispatch) carry no licence file. The MIT
+  licence's text naming him, in the words the objc2 project (grown from these libraries) carries it in.

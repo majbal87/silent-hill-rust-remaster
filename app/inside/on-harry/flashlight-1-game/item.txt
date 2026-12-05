@@ -1,0 +1,3 @@
+name = The game's own
+item = Flashlight
+about = The flashlight from the game's item screen (ITEM/UNQE0.TMD and its texture), 12 cm long: an angle-head lamp at his breast pocket, its head over the edge, in the pocket or outside it.

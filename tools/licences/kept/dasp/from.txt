@@ -1,0 +1,4 @@
+library: dasp_sample
+licence: MIT OR Apache-2.0
+from: https://github.com/RustAudio/dasp (the package names it by its old address, rustaudio/sample), the repository's own
+  LICENSE-MIT and LICENSE-APACHE as at commit 97c3bb9b2363c0b46ac1633858bf1054fd02a980 (the one dasp_sample 0.11.0 names).

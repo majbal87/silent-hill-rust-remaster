@@ -1,0 +1,33 @@
+[package]
+name = "engine-platform"
+version.workspace = true
+edition.workspace = true
+
+# The engine's loop and the computer it runs on: the screen's clock, the window, and (Part 5) the controllers. The loop
+# itself is plain logic with no window, so it tests headless; the Mac's screen clock and window are built here but run
+# only by the app. The engine never depends on the game: the app hands the game's step in.
+[lib]
+name = "platform"
+
+[dependencies]
+engine.workspace = true
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.2", features = ["exception"] }
+block2 = "0.6.2"
+cpal = "0.15"
+hidapi = "2.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSObjCRuntime", "NSRunLoop", "NSString"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CFCGTypes", "CFDate"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLDevice", "MTLDrawable", "MTLPixelFormat"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "objc2-metal",
+    "CABase",
+    "CAFrameRateRange",
+    "CALayer",
+    "CAMetalDisplayLink",
+    "CAMetalLayer",
+] }
