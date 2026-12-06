@@ -2,7 +2,7 @@
 
 <p align="center"><img src="app/macos/AppIcon.png" width="360" alt="Silent Hill Rust Remaster"></p>
 
-The original Silent Hill (PlayStation, 1999) as a native Mac app, rewritten in Rust. Not an emulator.
+The original Silent Hill (PlayStation, 1999) as a native Mac app, rewritten in Rust.
 
 ## Download and play
 
