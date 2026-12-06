@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The renderer's lasting resources: meshes, pictures and skeletons by our record names (engine::assets, read through
 //! engine::named), each read once and put on the card once by loader threads of their own (never the game's thread,
 //! never the drawing's: the drawing only files what comes in under its lasting id). Nothing is put on the card again

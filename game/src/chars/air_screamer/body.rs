@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! An Air Screamer's body: its model placed (scaled for the large and the small variant), its animation played (walking
 //! or standing as it moves on the ground, its variable entries timed by its two speed functions) and its head turned
 //! toward its target, its bite or scratch aimed at Harry from the points on its bones, its collision shape fitted to

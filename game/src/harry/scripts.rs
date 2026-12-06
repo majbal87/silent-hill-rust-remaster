@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry moved by an event (decisions PLAYLOOP, CHARSIN, HARRYFRAME; translation actor/player/scripts.rs): the maps'
 //! scripts freeze him for a cutscene, put him in a scripted state, ask his state to start over, stop and free his
 //! animation, read where his map animation is and whether he stands still, and take his weapon away for a cutscene

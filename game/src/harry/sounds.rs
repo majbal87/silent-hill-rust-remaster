@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's sounds (decision SOUND3D; translation actor/player/sounds.rs:189-217): the sounds of his animations other
 //! than his footsteps, each played once at its keyframe and saying how loud he was. His footsteps by the ground are
 //! the characters' shared code (`chars::footstep_sound`, `chars::play_footsteps`, decision CHARSIN), played by his

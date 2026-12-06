@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Air Screamer's control states gliding (33 to 45), on the maps after the café: gliding about and near its spawn point,
 //! watchful and roused, eyeing Harry, gliding at him and past him, its scratch, gliding where its head aims, evading, calming
 //! down, its recoil and its stun.

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Converts the 2D pictures, made final (U1a): each TIM file's pixels through its colour table into texels RGBA8,
 //! alpha 0 Clear, 255 Solid, 128 SeeThrough. A colour of 0 is Clear (never drawn); a colour with the table's
 //! see-through bit (bit 15) is SeeThrough (blended by the draw's blend); any other is Solid. Each 5-bit channel `c`

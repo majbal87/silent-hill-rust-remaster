@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The world's light as the rules keep it (gfx/env.rs's world light in V1 and V2): its kind, the ambient light, the
 //! brightest shade, the world's tint, the screen's brightness, the tints overlapping, the fog, and the light itself
 //! (its strength, lens flare, direction, place, angles and fall-off along each axis). `environment_update` sets it each

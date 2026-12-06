@@ -2,6 +2,8 @@
 name = "convert"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 # The player's disc into our own records, once (design section 3). It reads nothing but the disc.
 [lib]

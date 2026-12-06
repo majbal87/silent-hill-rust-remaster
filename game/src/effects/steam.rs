@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The map's steam (Version 1's and Version 2's gfx/fx/steam.rs; the smoke of the melting hand in map 1_s01, the park's
 //! in map 6_s04): puffs rising from a patch of ground, drifting out from its middle and fading as they rise; as the
 //! map's step thickens the steam (up to a quarter turn) they rise less far, fade, and stop coming back.

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Version 1's Black Level rows on the Brightness screen (the owner's Black Level, Nov 15; Version 1's
 //! addons brightness_screen.rs, docs/notes/black-level.md). They set the World's `black_level` (engine::black_level),
 //! which the picture takes at once and the settings file keeps (settings::keep_options).

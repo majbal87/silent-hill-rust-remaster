@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The ring of items and what the commands do to them (the facts of the translation's items/ring.rs and display.rs
 //! `scroll_ring`, Version 2's copies): the ring turned to the selected slot (eight steps a slot), a weapon equipped
 //! or put away, a gun reloaded, a health item used, an item used up, the picture looked at opening and closing. An

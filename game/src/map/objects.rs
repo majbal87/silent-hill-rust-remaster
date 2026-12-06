@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The world's objects drawn each frame, as many as the map has (decisions NOCAP, MOVE, ITEMMODELS): models the map's
 //! code places in the world (the wheelchair's wheels). The map's code names an object's model once
 //! (`set_model_name`), then adds the object each frame it is drawn, with where it is and how it is turned

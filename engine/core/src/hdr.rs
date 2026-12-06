@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! HDR's settings: light brighter than white on a screen that can show it (the owner, Nov 15), Version 1's HDR whole
 //! (the owner, Nov 20: "they have to be exactly the same as the original HDR"; docs/notes/hdr.md). Every value is a key
 //! of the app's settings file, which the game reads at its start (and again when SH Studio saves it) and SH Studio's

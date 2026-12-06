@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The active chunks around Harry, chosen and replaced by the game's rule; loaded chunk data kept once read (decisions
 //! NOCAP, LOADS, MOVE, CHUNKLIB, CHUNKVIEW, CHARSIN).
 //!

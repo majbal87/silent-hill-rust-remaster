@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's upper body (decisions HARRYFRAME, PLAYLOOP; translation actor/player/upper_body.rs, upper_states.rs:117-235,
 //! status.rs:23-25, update.rs:262-391): its state following his lower body's, the animation each plain state plays (idle
 //! looking around after ten seconds, walking, running, stepping, turning, the stumbles), the weapon's states

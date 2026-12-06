@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Where an Air Screamer flies: its target (toward a heading, or by Harry), the waypoint on its way there (the target
 //! when the way is clear, else the best of nine points round it), whether the way is clear (the walls, the characters
 //! but Harry and the ceiling's triggers), the height it keeps.

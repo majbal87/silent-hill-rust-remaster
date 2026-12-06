@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Every 3D picture the game can ask for during the first map (map0_s00) is in a folder converted from the player's
 //! disc (`SH_CONVERTED`): the pictures of the map kind's global library, the items' library and every chunk of the
 //! map kind's grid (palette 0), of the characters' libraries the map loads (Harry, Cheryl, the grey children and the

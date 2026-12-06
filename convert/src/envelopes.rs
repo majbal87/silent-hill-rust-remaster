@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Each tone's attack, decay, sustain and release values turned into our segments with the same curve (U2).
 //!
 //! The tone's values, as the bank file holds them in two 16-bit words (a fact of the file):

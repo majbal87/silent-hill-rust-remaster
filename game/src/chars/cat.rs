@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The cat that jumps out of the school's locker and runs off (map1_s01 only). Its scripts set its control state: it
 //! starts crouched to jump, jumps or runs, each from a set keyframe on the state's first step; it meows twice in each,
 //! at keyframes that alternate between the two meows.

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Spawning (decisions NOCAP, CHARDATA): a character put in the first free place of the list (the list growing when
 //! none is free), the room's characters at the running map's spawn points near Harry, a character gone, no characters.
 //! An enemy killed is marked in the save, so its spawn point stays empty (`mark_enemy_killed`, read by `spawn_nearby`).

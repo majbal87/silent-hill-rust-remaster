@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The song events that set a channel (U8b): control changes (Konami's own numbers beside the standard ones:
 //! vibrato, tremolo, random pitch, key pan, a song's beat and master volume), program changes, pitch bends, and the
 //! data entries that change the tones of the channel's program.

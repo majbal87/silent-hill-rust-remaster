@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Dahlia: the church, the antique shop, the lighthouse, the park and the endings (map2_s01, map3_s06, map6_s01, map6_s04,
 //! map7_s02, map7_s03). Each control state plays one animation (standing, walking at walking speed, her scenes'
 //! gestures), some swap her head's mesh at a keyframe, state 19 spills blood from the second character at keyframe 40; her

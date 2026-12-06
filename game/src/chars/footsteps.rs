@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The footsteps (decision CHARSIN (c)): which sound the ground makes where Harry stands and its two pitches, Harry's
 //! two steps at their keyframes, and a story character's two steps. The maths, branches, order and values are the
 //! translation's (actor/player/sounds.rs:79-183, actor/common.rs:748-772).

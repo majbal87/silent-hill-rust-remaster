@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A character's move for the frame and its collision shape from its animation (decision MOVE): the move along its
 //! heading against the map and the other characters, the shape blended between two keyframes and its offsets turned
 //! by its heading, how strongly it notices Harry, a bone scaled. Every kind's code calls these; the collision itself

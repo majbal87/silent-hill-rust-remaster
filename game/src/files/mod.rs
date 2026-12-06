@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game's queue of loads in the order asked (U1c, the kept rules of fs/queue.rs): each entry a numbered request
 //! (the game's own count, up by one each) holding its `LoadId` and what the game does once it is in. Outside an event
 //! files are read at once (decision F, difference D7): an entry is read and finished on the first update at the

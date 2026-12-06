@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The attract mode's demos: a demo is its start (the options, a save, a random seed, its length in steps) and its
 //! play, one recorded frame a step (`records::demos`). While one plays, the controller the game reads is the recorded
 //! frame's, the random seed is set from it each step, the step lasts the frames it was recorded with, and any button

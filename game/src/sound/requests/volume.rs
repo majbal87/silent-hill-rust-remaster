@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Volumes (U8c): each kind's volume (0-127) scaled by the options' volume for it, given to the song player (the
 //! music) or with each sound keyed on (the effects). The voice lines' volume is kept as the game keeps it; it reaches
 //! their sound with the voice lines' stream (part 2).

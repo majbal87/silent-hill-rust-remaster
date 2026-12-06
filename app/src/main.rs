@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Silent Hill Remaster: the app. It finds the converted records (or converts the player's disc once), builds the
 //! game's world from them and runs it on the engine's loop: the renderer draws, the sound renderer plays. No game
 //! rules here.

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The item in Harry's hand (facts: the translation's items/held.rs, Version 2's copy): which it is, and its model and
 //! picture files, chosen when it changes. The knife, the hammer, the axe and the guns are drawn with Harry's own
 //! picture; the other weapons and the cutscene props with their own (the disc's model file names its picture by its

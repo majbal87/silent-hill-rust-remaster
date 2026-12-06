@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game's motion blur (`scene::Frame::blur`), the picture it holds across a load: the whole picture last shown
 //! (the 3D, the Brightness Level's grey and the 2D over it) drawn again behind everything this step draws, in the
 //! game's own colour for it (blur.wgsl). The picture is held at the first display frame of each game step that asks,

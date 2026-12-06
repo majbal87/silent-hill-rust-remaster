@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A light's shine (Version 1's and Version 2's gfx/fx/shine.rs; the lights of the other world's visions and the
 //! hovering lights, in maps 1_s03, 4_s05, 5_s01, 6_s01 and 6_s02).
 //!

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The renderer: a `scene::Frame` (what exists this step, blended for the show time) and the game's 2D canvas drawn
 //! into an output picture, the game's own picture as Version 1 shows it in Full Color (scene.wgsl), at the output's
 //! own pixels:

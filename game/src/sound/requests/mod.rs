@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The sound requests (U8c): `request` and its branches, `control`, `queue_task`, `run_tasks`, `play`,
 //! `play_with_pitch`, `stop`, `set_volumes`, the songs and their layers. A bank task asks `loads` for the bank record
 //! and adds its samples to the mixer.

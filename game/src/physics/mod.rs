@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What Harry and the characters collide with (decision MOVE): an upright cylinder moved against the active chunks'
 //! collision (decision NOCAP: as many active chunks as the map type keeps) and the other characters' cylinders, the
 //! ground at a point, rays and lines of sight through the same data, and the map's trigger boxes that lower the

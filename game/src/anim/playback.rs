@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Playing an animation (translation anim/playback.rs, anim/anm.rs): the bones set from two keyframes and a blend, and
 //! the three ways an anim status plays (once, in a loop, a linear blend), each moving the model's time on by its speed
 //! for the frame's time step.

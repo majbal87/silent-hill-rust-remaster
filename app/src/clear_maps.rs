@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Clear Maps (Version 1's feature; the owner, Nov 16: "in version 1 we made it very efficient to draw. Make sure you
 //! have the same efficiency or less"): the finer pictures of the paper maps, put on the card for the game's map draws
 //! (game::screens::paper_map `FinerMaps`). They are SH Studio's finished pictures: its Maps page writes them on every

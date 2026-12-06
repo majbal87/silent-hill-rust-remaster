@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Nowhere's second part's cutscenes: Lisa and Bloody Lisa (the same scenes as in map7_s01, with this place's messages),
 //! Lisa's videotape, the ghost child Alessa in the corridor, the refrigerator opened (the Bloodsucker's scene when the
 //! chain is broken, the refrigerator shaking when it was fixed), the steel plate unscrewed, the hidden room (Dahlia,

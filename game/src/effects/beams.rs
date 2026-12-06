@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The weapons' beams, handed over as Harry's attack left them this step (`harry::attack::Beam`): the Hyper Blaster's
 //! line of quads and the spark where it ends, the chainsaw's and the rock drill's line between his hands (every map's
 //! drawing of them but the first map's, which draws none: the attack leaves none there).

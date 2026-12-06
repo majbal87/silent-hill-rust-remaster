@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The movie player (decisions MOVIE-DATA, MOVIE-LOOK, MOVIEFULL): the one player for every movie the game plays, the
 //! intro (intro.rs), the opening and the maps' event movies (play_states.rs), as the original plays them all with one.
 //! A movie is a video (the owner, Nov 2): its record (records/movies.rs) read when

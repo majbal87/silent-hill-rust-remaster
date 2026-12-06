@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The new looks' drawing (engine::looks: lighting per pixel, shadows, grounding; looks.wgsl). With every look off the
 //! renderer draws today's picture by today's pipelines and nothing here is made or runs; the flare's one-pixel question
 //! is always asked with today's pipelines. The shadows' and the grounding's own pictures, buffers and pipelines are

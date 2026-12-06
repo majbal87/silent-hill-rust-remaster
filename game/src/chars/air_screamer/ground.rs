@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Where an Air Screamer may fly and land, on the maps after the café: the ground it would land on, a low ceiling coming
 //! down on it, whether the way ahead is clear to glide, how its glide ends, whether it leaves the ground, whether it has
 //! strayed from its spawn point, the chances its control states go on to go for Harry.

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The motors and the runs (U5, motors.rs's rules): vibration set up (held off until a pattern lets it run), on or off,
 //! held off or let run; the runs a list kept in the game's order by key; each frame's levels mixed into the motors
 //! (the small one on or off, the large one a level 0-255), only while vibration is on and not held off.

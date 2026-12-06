@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Lisa, the nurse Harry meets in the hospital (map3_s04, map4_s04, map7_s00, map7_s01, map7_s02). Each control state plays
 //! one animation (walking at walking speed, standing slowing to a stop, her scenes' gestures), her footsteps at its
 //! keyframes (map7_s00 adds a sound to state 15); she moves on the ground plane, without collision. The copies differ

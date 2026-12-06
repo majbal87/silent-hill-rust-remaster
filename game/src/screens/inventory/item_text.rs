@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The selected item's text (the facts of the translation's items/screen.rs `draw_item_text`, Version 2's copy): its
 //! name written out a letter a step, then its description two letters a step, on the play state's sub-step (0 the
 //! name, 1 the description, 2 both written, 3 "can't use it here", 4 "too dark"). A new item starts over. How far each

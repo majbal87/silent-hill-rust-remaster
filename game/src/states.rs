@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game states and play states (U0): changing a state starts its steps and their times from 0; the steps move
 //! on one at a time or jump; the warm reset's buttons and its 2-second hold, and the warm boot back to the title, a
 //! step a frame.

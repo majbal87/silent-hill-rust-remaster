@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The item Harry picks up, shown turning in front of the camera while he is asked to take it (facts: the
 //! translation's items/display.rs `show_picked_up` and `animate_pickup`, items/files.rs `read_picked_up_model`): it
 //! grows to full size over a quarter of a second, then turns at half a turn a second. Whether it has finished growing

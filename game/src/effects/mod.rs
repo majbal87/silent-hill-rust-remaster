@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The screen's effects: the effect slots (the blood among them), the snow and rain, the lighter's flame and the motion
 //! blur. Their rules run in the game's step; `hand_over` hands what they look like this step to the engine's scene,
 //! reading the World only.

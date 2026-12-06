@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Converts the attract mode's demos, each of the game's own list (`tables::demo_list`), into the game's own records
 //! (`game::records::demos`): a demo's start (`DemoStart`: the options and the save as the game's own types, the demo's
 //! length and its random seed) and its play (`DemoPlay`: one recorded frame a step). Each is written under the game's

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The UFO ending (map6_s02's event functions 5 and 6): the lighthouse's five full-screen pictures, Harry beamed up, the
 //! staff roll over the last picture, and the game counted cleared with the UFO ending. Flag 469 (the Channeling Stone used
 //! at every place) brings it on; flag 588 (the ending over) runs what follows.

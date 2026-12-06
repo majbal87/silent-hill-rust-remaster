@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The app's Uninstall (the owner, Dec 2: "when I uninstall the game ... the file stays on the Mac. Why? It should just
 //! remove them"; "make sure it acts like a normal Mac application when we uninstall it, install it"): an item in the app
 //! menu, "Uninstall <APP_NAME>…", that asks once and then removes the app and everything it left on this Mac, and quits.

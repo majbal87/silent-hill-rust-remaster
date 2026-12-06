@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Converts the model libraries (decisions SCENE, NOCAP): every model file on the disc (types PLM and ILM: the maps'
 //! global models, the characters' body parts, the held items) into a record `models/<FOLDER-NAME>`
 //! (game::records::models), read by name. Every list is as long as the file's own counts make it.

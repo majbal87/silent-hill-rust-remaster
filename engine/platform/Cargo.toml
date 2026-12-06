@@ -2,6 +2,8 @@
 name = "engine-platform"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 # The engine's loop and the computer it runs on: the screen's clock, the window, and (Part 5) the controllers. The loop
 # itself is plain logic with no window, so it tests headless; the Mac's screen clock and window are built here but run

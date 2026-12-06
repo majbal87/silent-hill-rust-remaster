@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The owner's controller feel (SH Studio's Controls page, his tuning of Oct 26; the owner, Nov 15: "our rumble feel, I
 //! want it back"): each of the game's vibrations, the sounds the controller plays too, and each gun's R2, read from
 //! SH Studio's copy of the feel as it plays (feel-playing.txt: each moment from the profile he picked there, the

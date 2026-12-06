@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The world objects a place shows, as data (facts: Version 1's world/objects.rs and each place's `init_world_objects`
 //! and `update_world_objects`): one rule, each place's table of what it shows, where and under which flags kept in its
 //! own module. The hand-over half is `map::add_object`'s and `map::objects::hand_over`'s, apart from this rule half.

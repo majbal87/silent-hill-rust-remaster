@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's health picture on the inventory screen (the facts of the translation's items/screen.rs `draw_health`,
 //! Version 2's copy): his portrait with a scan line sweeping down it, faster the more he is hurt; at times (more often
 //! the more hurt) a row of it flickering, chosen with the game's random draws; and from where the scan line started, a

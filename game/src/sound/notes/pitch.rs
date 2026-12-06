@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A voice's pitch (U8b): a note in 1/128 notes, with the tone's centre note and fine tune, as a pitch in the pitch
 //! table's units (4096 the sample's own rate); the pitch bend; a voice's pitch worked out and sent again.
 

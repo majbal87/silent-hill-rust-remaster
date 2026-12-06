@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The engine's renderer (Part 8, first slice): the graphics card draws the real 3D scene the game hands over each
 //! step (`engine::scene::Frame`), and the game's 2D canvas over it, with wgpu (on Metal on the Mac).
 //!

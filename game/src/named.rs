@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game's state structs as `engine::named::Named` (design section 2): each one's fields visited by name, nested
 //! structs entered and left, lists by their length, the game's states by their names. The named-state line (U6) and
 //! later the black box read `World` through this. The structs whose fields a unit still names (`Mist`, `Run`,

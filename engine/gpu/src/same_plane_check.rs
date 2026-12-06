@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The standing check of faces lying in one plane (docs/notes/worm-floor-seam.md; run: `sh tools/same-plane-check.sh`).
 //!
 //! Two faces lying in one plane have the same depth to within the card's rounding, so which one is seen is decided by

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's states (decisions HARRYFRAME, STALKER, END, SOUNDREQ; translation actor/player/logic.rs:107-770,
 //! setup.rs:176-268, animation.rs:119-162, play_states.rs:455-477): each frame with his control on, the play time and
 //! his timers, the health a drink still gives, the controller read, then what his state does (free: his lower and

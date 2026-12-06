@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The controller feel: each of the game's vibrations played as the owner tuned it, on a controller that can (the
 //! DualSense). The game decides when it vibrates and how hard (its two motors); the app names, for each motor, the
 //! vibration its level comes from and hands its feel (`Part`); this plays it. Version 1's rules (its feel.rs and

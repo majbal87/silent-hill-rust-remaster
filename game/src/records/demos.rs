@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The attract mode's demos (the facts of the original's attract mode; Version 1 the same:
 //! reference/v1/native/src/input/demo.rs:13-62). A demo is two records `files/<FOLDER-NAME>`, each made once from the
 //! file of the player's disc the game reads (the game's own record name for a file by number): its start (the options

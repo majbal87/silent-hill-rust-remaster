@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Silent Hill's kept logic and its data types (design section 4): the maths,
 //! branches, order and values as the translation has them, with the state in `World`'s named fields, the tables from
 //! `GameData` by name, and calls going straight to the engine's services. It never sees a window, a device or a thread,

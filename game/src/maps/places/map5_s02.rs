@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The map map5_s02's own code: Annie's Bar and the Indian Runner, in the resort area.
 //!
 //! In the bar Harry fights a creature until Kaufmann comes in and shoots it ("Are you OK?"); they talk ("Do you know a

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The player's disc into our own records, once, off the game's thread (design section 3): the disc identified in
 //! layers (`Disc::identify`), the program files checked by size and hash before any table is read from them by its
 //! byte offset in that file (a fact of the file's layout, named per table), and our records built into a folder beside

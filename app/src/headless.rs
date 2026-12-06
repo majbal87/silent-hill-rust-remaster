@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The headless run: the game on the engine's loop with a steady fake screen clock, no window and no sound device.
 //! The renderer draws every picture offscreen; every K-th is written as a PNG (the screen's own values, each exact:
 //! a plain 8-bit picture, gpu::Output). The sound is rendered offline after the

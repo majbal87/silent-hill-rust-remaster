@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry hurt (decisions STALKER, SOUNDREQ, HARRYFRAME; translation actor/player/damage.rs): the attack that hit him
 //! puts him in a damage, grab or death state by the attack and the side it came from; the damage comes off his health
 //! (twice in map0_s00, by the difficulty elsewhere), with its sound and the controller's rumble; at no health he dies.

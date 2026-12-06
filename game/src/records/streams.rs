@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The voice lines, streamed music and movie sound as sound of ours (decision XA): each a record `streams/<name>` of
 //! 16-bit PCM at its own rate, mono or stereo, converted once from the player's disc; and `streams/voice_lines`, the
 //! game's voice lines by number, each naming the record that holds it, the frame of that record it starts at and its

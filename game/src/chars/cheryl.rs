@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Cheryl, Harry's daughter in the opening, running ahead of him down the alley (decisions MOVE, CHARSIN, CHARDATA).
 //! She stands, walks or runs as the opening's scripts say, or walks on the spot while turning (states 3 and 4); her
 //! move collides with the map; her footsteps quieter the farther she is from Harry while he plays. Her anim table is

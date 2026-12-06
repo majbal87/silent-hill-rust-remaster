@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Brightness screen's five small pictures, and its real picture with HDR on, in the app (game::previews): the
 //! places made once, on a thread of their own from the app's start, by the game's own rules from the player's
 //! records; each picture the game names (the

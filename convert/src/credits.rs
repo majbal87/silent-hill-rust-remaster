@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Converts the staff roll's data and the results screen's strings (the record `credits/credits`,
 //! game/src/records/credits.rs): the roll's table, lines and glyph widths from the roll's file (VIN/STF_ROLL.BIN), the
 //! screen's strings from BODYPROG. No place is kept: the roll's list of lines holds where each line lies when the file

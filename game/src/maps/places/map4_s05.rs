@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The map map4_s05's own code: the other world's streets by the Floatstinger.
 //!
 //! Harry comes up along a path to the edge; the Floatstinger is placed (KIDN05 drawn from then on in place of KIDN04) and

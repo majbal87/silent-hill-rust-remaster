@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What is really 2D: text, menus, fades, logos, pictures, the title's mist, the cutscene borders, movies and the boot
 //! screen. The game adds its 2D draws to a `Canvas` each frame; the renderer draws them over the 3D scene. Everything
 //! 3D (rooms, models, characters, effects) goes through `scene` instead.

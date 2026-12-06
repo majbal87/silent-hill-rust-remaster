@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Pictures laid on a finished picture: the Brightness screen's small pictures, each drawn alone by a renderer of its own
 //! (`Renderer::set_window`, its own Black Level and HDR as play's), laid after the screen's own picture is finished so
 //! nothing of the screen's rules touches them twice. Each is copied texel for texel (nearest) onto its rectangle of the

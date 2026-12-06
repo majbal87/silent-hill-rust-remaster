@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game's pace: whole game frames counted from a steady clock. The engine owns the loop; each call of the game's
 //! step is handed how many whole game frames passed since its last step (`Pace::frames_since_last`), and the game's
 //! own rules decide what a step does with them (one or two frames a tick by its state, its own cap). The screen never

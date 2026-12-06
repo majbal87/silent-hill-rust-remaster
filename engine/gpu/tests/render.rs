@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The renderer drawing small made-up scenes into an offscreen picture (never a window), read back and checked pixel
 //! by pixel: depth decides what is in front whatever the order, the game's blends, bones, cut-out texels, shades, the
 //! game's light and fog in its own values laid as Version 1's Full Color lays them, the camera's framing, effects,

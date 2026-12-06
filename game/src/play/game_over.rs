@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Game over (the facts of Version 1's core/play_states.rs:506-644): Harry frozen, one more continue counted, the
 //! title's cursor put on "continue", a tip not seen yet chosen with the game's random draw (those that fit the place
 //! three times as likely) and read while the picture fades out. "GAME OVER" for four seconds (or until enter or

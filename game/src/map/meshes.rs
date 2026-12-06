@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The names the world's and the characters' meshes and pictures are asked for by (engine::scene's `MeshName` and
 //! `PictureName`), and the ids of what the map and the characters hand over. The engine loads each named record once,
 //! off the game's thread; the game never sends a mesh or a picture to the graphics card. The disc reader writes the

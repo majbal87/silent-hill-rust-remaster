@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The effects' area (the Graphics page's Effects row on Full Color, the owner's word Nov 16: "features from Version 1
 //! come over completely"; docs/notes/look-and-effects.md). Version 1's "+ Effects" Colour look (reference/v1/frontend/
 //! src/looks.rs `apply`): the game's own pixels where one of its light layers changed the picture (the flashlight's

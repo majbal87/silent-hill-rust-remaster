@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Cybil's torn back as the owner designed it in SH Studio (its Characters page, Cybil possessed:
 //! ~/projects/sh-studio port/studio/src/cybil_page.rs, the same rules here on our own records): her shirt torn on her
 //! back, her skin showing, and where the parasite comes out of it, the wound; after she is saved, the creature gone,

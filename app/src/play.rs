@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game wrapped for the engine's loop: the World and the game's services, built around the `GameFrame` each game
 //! frame is handed. At each step's start the loads and saves settle (the step boundary: with the game's loads, the
 //! records the drawing read with them are on the card), the 2D canvas begins afresh, then the game's step runs once;

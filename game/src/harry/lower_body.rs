@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's lower body (decisions FEEL, SOUND3D; translation actor/player/lower_body.rs): the distance he walks and
 //! runs, then what his lower body state does (standing and aiming: turning on the spot and starting to move; walking,
 //! running, stepping, running to a side, walking backward, the quick turn, the jump backward, the stumbles and wall

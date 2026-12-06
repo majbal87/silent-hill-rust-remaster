@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Hanged Scratcher, of the sewers (map5_s00 and map6_s03 hold copies of the same code, but for where the ceiling
 //! ends: `CEILING_ENDS`, the two places' numbers, read by the one rule `no_ceiling`).
 //!

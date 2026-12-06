@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Air Screamer (and the Night Flutter, which runs the same code): the winged beast that crashes through the café's
 //! window and, later, stalks Old Silent Hill's streets, swooping, biting and scratching (decision P11a). The game
 //! compiles its code into every place that has one (map0_s01, map2_s00, map2_s02, map4_s02, map5_s01, map6_s00); each

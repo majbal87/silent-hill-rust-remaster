@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Version 1's saves read into the game's own save record (`game::play::Save`), and written back the way Version 1's
 //! file holds them, to prove nothing is lost. The comparison with Version 1 starts its runs from them; the player's
 //! import of their Version 1 saves uses them later.

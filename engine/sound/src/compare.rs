@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The comparison against Version 1: a recording of Version 1 (the reference) and our render of the same moment,
 //! compared by what is heard. Both are put on one clock by the game frame of the request: each recording names the
 //! sample where that frame starts (`Anchor`; ours from our timeline, Version 1's from its capture's field list), so a

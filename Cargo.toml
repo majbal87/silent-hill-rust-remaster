@@ -5,6 +5,8 @@ members = ["engine/core", "engine/platform", "engine/sound", "engine/gpu", "game
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
+repository = "https://github.com/majbal87/silent-hill-rust-remaster"
 
 [workspace.dependencies]
 engine = { path = "engine/core" }

@@ -2,6 +2,8 @@
 name = "app"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 # The app: finds or makes the converted records from the player's disc, builds the game's world from them and runs it
 # on the engine's loop, with the renderer drawing and the sound renderer playing. No game rules here.

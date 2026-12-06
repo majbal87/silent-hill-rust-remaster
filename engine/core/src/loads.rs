@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Loads: the game asks for a record by its name (`<kind>/<name>`) and its type, and gets a `LoadId` at once; loader
 //! threads read each record and make it (decoded into its type), never on the game's thread, and never block a step.
 //! A load shows as done only at `settle`, the step boundary: the app calls it at the start of each step, and it waits

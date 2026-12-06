@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A plain radix-2 FFT: the reverb's convolution and the comparison tool's spectra. Sizes are powers of two.
 
 use std::ops::{Add, Mul, Sub};

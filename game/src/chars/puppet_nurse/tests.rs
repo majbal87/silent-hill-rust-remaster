@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Puppet Nurse's and Doctor's tests, with the numbers the player's disc holds (convert/src/maps/kinds/puppet.rs
 //! checks them there) and the translation's rules (actor/enemy/puppet_nurse.rs), counting frames.
 

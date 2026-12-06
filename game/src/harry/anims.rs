@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's animations (decisions HARRYANIMS, CAMOUT; translation actor/player/update.rs:87-140, animation.rs:38-115,
 //! setup.rs:149-167, anim/files.rs:178-188, actor/combat.rs:1396-1450): his one anim table (his base statuses 0-55,
 //! filled once from the converted BODYPROG table; the held weapon's 56-75, taken from the weapons' table when he equips

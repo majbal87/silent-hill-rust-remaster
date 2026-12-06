@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What the places' scripts share: the event's steps as the game writes them, a cutscene's track, and the wait for the
 //! file queue inside an event's tick. Facts: Version 2's maps/mod.rs, anim/dms.rs and fs/queue.rs.
 //!

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Vectors (U6): the square root, lengths, distances, directions as angles and back, a direction made unit length,
 //! the cross product, the turn between two directions. Each with the game's rounding: a root is taken from the
 //! value's top 8 bits (its 8-bit mantissa after an even shift), a unit length is 4096 (4.12).

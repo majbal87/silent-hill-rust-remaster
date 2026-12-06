@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The pick-ups the places share (facts: the translation's maps/mod.rs `take_from_floor`, each place's
 //! `take_pickup`, and event/screen.rs `take_paper_map`): one rule each, every place's items, story flags and messages
 //! its own data. A place's event calls the rule with its values: `take_pickup` with its table of common pick-ups by map

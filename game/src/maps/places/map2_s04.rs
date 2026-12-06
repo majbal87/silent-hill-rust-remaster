@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The place map2_s04: the police station, three rooms. The front room by the door to the fog streets (the Shopping
 //! district map on the wall, three pick-ups); the back room through the inner door (a save point, the shotgun, the memo
 //! on the desk, the chalkboard, two pick-ups); the room at x -100 m entered from the other world's streets (a second save

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The window: the engine's loop on the screen's own clock (platform::mac::run_window), the renderer drawing into the
 //! window's layer (into the drawables the display link hands out), the sound device fed each step's commands, the controllers and the keyboard
 //! read through the Game Controller framework (platform::controllers::mac), the game's motors after each step handed

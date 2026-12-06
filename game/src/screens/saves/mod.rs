@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The save and load screens and the autoload (the facts of Version 1's
 //! screens/save_screen.rs and Version 2's; the owner's one-list design, approved 2026-10-17, Version 1's
 //! screens/save_screen_app.rs): one list on the notebook picture, "New save" first when saving, then the saves

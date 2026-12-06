@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The sound held with the game. The game's steps come on the screen's clock and the sound plays on the device's, so
 //! a late picture is never heard: the sound plays on through it. But while the Mac does not show the game's window
 //! (hidden, minimised, on another Space, wholly covered, the screen asleep) the screen's clock stops calling and the

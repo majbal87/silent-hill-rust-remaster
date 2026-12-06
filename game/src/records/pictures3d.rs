@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The 3D scene's pictures, full colour, each named by what it is (decision PALETTE), no colour table anywhere. A
 //! picture is one record, `engine::assets::Picture` (`pictures3d/<name>`): one per picture file and palette, a layer
 //! per colour row the game can draw it with. The one naming rule, the disc reader's and the game's alike

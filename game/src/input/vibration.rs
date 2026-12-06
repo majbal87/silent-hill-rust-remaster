@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Vibration's patterns, steps and curves (U5, vibration.rs's rules). A pattern is a chain of steps; its first step
 //! runs at once when it starts, with the strength asked for; each frame every run goes through its steps for the time
 //! passed (5 units a frame), and the highest level each motor reaches is mixed into the motors (`motors`). The steps:

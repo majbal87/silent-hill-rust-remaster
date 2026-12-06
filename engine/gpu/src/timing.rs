@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The card's time for each pass (Part 4's measuring): a timestamp at the start and end of each pass, read back a few
 //! frames later without ever waiting for the card. A frame whose slots are all still out is simply not timed. On a
 //! card without timestamps nothing is timed and `PassTimes` never comes.

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The items' texts and the inventory screen's (the record `item_texts/item_texts`), converted once from the player's
 //! disc (convert/src/items_text.rs): each item's name and description and the tilt it is shown at, by item from 32
 //! (the game's numbers, up to the gasoline tank, 226), and the inventory screen's own strings. Every string is the

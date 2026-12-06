@@ -1,4 +1,9 @@
 #!/bin/sh
+# Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+# SPDX-License-Identifier: GPL-3.0-only
+# Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+# https://github.com/majbal87/silent-hill-rust-remaster
+
 # pack.sh BIN RECORDS APPDIR WORK OUT [JOBS]: the programs file OUT (the app's Contents/Resources/programs.pack) made
 # from the very build it ships with (BIN, the app's own program, inside a bundle or not: only read; RECORDS, a prepared
 # disc's records; APPDIR, an app folder with a settings file; WORK, a folder for the texts, a few GB while it runs).

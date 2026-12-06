@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The 3D tables the game reads, converted once and read by name (decisions FEEL, LIGHT): the record
 //! `tables3d/tables3d` holds the camera's constants (its automatic movement and turning, the turning from the
 //! subject's eyes, the radii kept clear, the settling pitches), the light's presets and the pairs a map kind picks from,

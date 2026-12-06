@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The grounding atlas's room, kept on the drawing's thread (gpu::ground): which layer holds what, when each layer was
 //! last drawn from, and the corners' places' room, so a long walk never runs out (the lead, Nov 22: the old town alone
 //! needs about 33 layers of 16 MB, every room of the game about 85).

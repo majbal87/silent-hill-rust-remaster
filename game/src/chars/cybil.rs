@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Cybil, the police officer: in the café (map0_s01), the amusement park's other world (map4_s01, map6_s01) and the
 //! ending (map7_s03, as the ending's kind). She does what the scripts say: each control state plays one animation
 //! from her own anim table (the running map's `cybil` table), standing and turning slowing to a stop, walking eased

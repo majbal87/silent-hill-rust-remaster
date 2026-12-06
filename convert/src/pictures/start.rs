@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The pictures from start-up to the title, by their paths in the file table.
 
 /// The boot picture, the 16-pixel font, the Konami and KCET logos, the Options and controller screens' pictures, the

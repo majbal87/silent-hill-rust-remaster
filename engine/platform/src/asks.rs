@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What the app asks of its window between pictures, and what the window tells back. The app switches full screen
 //! (the settings file's `fullscreen`) and closes the window (the app ends); the window says whether it is in full
 //! screen now (the green button, Cmd+F and Cmd+Ctrl+F switch it too). The app also asks for the most pictures a second

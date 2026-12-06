@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The controller as the game is handed it: one `PadFrame` per controller each game frame, the player's first, as many
 //! as are connected (no count of ports). A frame holds the buttons down, the two sticks and whether the sticks are
 //! read. The platform (Part 5) reads every pad and the keyboard just before the due game frames run and turns each

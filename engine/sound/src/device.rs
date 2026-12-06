@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The sound device: the system's default output at its own nominal rate, fed by the renderer on the device's
 //! thread. Each step's events are made ready on the caller's thread and handed over through a ring with no lock;
 //! what the renderer no longer uses comes back the same way, so the device's thread never makes or frees memory

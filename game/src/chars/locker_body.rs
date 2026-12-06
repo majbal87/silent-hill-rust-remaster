@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The body in the school's locker (map1_s03 only): hidden until the locker is opened (story flag 105), then hanging in
 //! it, and once it has fallen out (story flag 106) lying on the floor, where it blocks Harry's way: a cylinder a third of
 //! a metre wide off its feet, turned with it.

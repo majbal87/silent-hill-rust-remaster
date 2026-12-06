@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Items: Harry's inventory (kept in the save, `w.save.items`), his weapon's ammo and slot, the item in his hand, and
 //! the item he picks up turning in front of the camera (facts: the translation's items/inventory.rs, held.rs, mod.rs
 //! and display.rs, Version 2's copies).

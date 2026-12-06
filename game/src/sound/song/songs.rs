@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The songs and their state (U8a): a song opened from its record with the bank its channels play, played from its
 //! start (paused or at once), stopped, closed; its volume; and the state the song reader keeps for each of its tracks.
 //! The game's rules for them, kept: a song opens in the first song not open; playing sets every track at its start;

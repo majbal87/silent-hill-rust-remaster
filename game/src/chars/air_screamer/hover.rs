@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Air Screamer's control states in a hover (18 to 32), on the maps after the café: hovering about, watchful and roused,
 //! eyeing Harry and flying at him, its hovering bite, standing aside while he is held, evading, calming down, its recoil, the
 //! blow from behind, flitting about, its stun.

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The reverb: the game's reverberator (`ReverbSettings`), run at its own rate (`REVERB_RATE`, the rate its distances
 //! count and its gains are set for) at any output rate. What is sent to it is read at the reverberator's steps through
 //! our windowed sinc (`Kernel::between`), and what it answers is read back at the output's samples the same way; its

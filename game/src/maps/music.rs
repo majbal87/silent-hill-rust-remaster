@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The rooms' music, one rule file for every place (facts: each map's `update_music` / `room_music` in Version 1's and
 //! Version 2's maps, the shared forms named in `reference/v2/native/src/maps/mod.rs:84`, the numbers read from each
 //! map's file): the song on entering a place, and the layers that play each step by the room and the story.

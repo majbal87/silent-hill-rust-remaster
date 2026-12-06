@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The resampler's filter: how a voice or a stream is read between its own samples when it plays at another rate.
 //! It is a swappable part: a table of weights by distance from the read point, made once from any response. Ours is a
 //! clean windowed sinc, kept. It is never fitted to Version 1's response: that response is the console's 4-point

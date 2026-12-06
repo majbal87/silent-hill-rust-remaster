@@ -2,6 +2,8 @@
 name = "game"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 # Silent Hill's kept logic and its data types (design section 4), calling the engine's services directly. It never
 # sees a window, a device or a thread.

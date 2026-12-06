@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Converts the songs, kept as their events (U1b): every KDT file of the file table (Konami's own song format, the
 //! game's music data) into the record `songs/<NAME>`: its time base (ticks a beat) and its tracks, each its event
 //! stream as the song holds it, so the kept song reader reads them exactly.

@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+# SPDX-License-Identifier: GPL-3.0-only
+# Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+# https://github.com/majbal87/silent-hill-rust-remaster
+
 """The notices of the open-source libraries an app of this tree is built from, made from the build's own list.
 
     python3 tools/licences/notices.py <folder>           writes <folder>/libraries.txt (and the page named below)

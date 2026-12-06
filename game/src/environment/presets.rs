@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The light presets the rules choose and blend (the game's rules, as V1 and V2 gfx/env.rs hold them): a map
 //! sets its look from two presets, one for the flashlight off and one for it on (the same one twice: no flashlight
 //! there). Each step the look is blended between the two by how far the flashlight has faded in, and a map's code can

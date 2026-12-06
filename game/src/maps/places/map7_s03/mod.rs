@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The child's room and the last fight (map7_s03). The scene before the fight and the fight's camera are in
 //! `before_fight` (the place's event function 2), the endings' own events in `endings` (3 to 8, with the room's values, its
 //! objects and the cutscenes' tracks), the cutscenes' light beams and their sparks in `beams`, the blast and the vial's

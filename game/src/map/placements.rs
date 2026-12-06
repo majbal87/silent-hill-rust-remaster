@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The world objects' placements, listed by rule for the grounding's bake at the disc's conversion
 //! (app/src/grounding.rs; the owner, Nov 22: "ray tracing will help us to find areas to bake, and then we'll do it"):
 //! every object a place's own code can add at a fixed spot, with its mesh and its world place as the game hands it

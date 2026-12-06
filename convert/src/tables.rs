@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Converts the tables, by name (U1b): the record `tables/tables`, the game's own values read from its program files,
 //! each table found by its byte offset in its file (a fact of that file's layout, named per table below) once the file
 //! is checked by its size and hash. Only values are kept: no pointer is followed, no address exists; where the game

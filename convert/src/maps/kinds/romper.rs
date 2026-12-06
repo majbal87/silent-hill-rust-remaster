@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Romper's tables beside its anim table (44 entries): its collision-shape keyframes and its strides. Each copy of its
 //! code (map2_s02, map4_s02, map5_s01, map6_s00) holds them at these places; the numbers are that file's.
 

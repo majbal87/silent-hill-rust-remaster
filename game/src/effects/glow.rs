@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A glow (Version 1's and Version 2's gfx/fx/glow.rs; the boiler switch's light in map 1_s00): a soft light spot put at a
 //! point for one step, the place's objects putting it there again each step it should show.
 //!

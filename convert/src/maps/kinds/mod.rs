@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The tables each kind's code reads beside its anim table (`Map::kind_tables`): for each anim table a place holds whose
 //! kind has a layout here, each collision-shape keyframe table and each table of numbers the kind's code reads, by name.
 //! A layout gives each table's place as bytes after the kind's anim table, the same in every copy of the kind's code;

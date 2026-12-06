@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The tables beside the Flauros's anim table in the park's file (map6_s04): the colour ramps of its glow and of the light
 //! gathering at Alessa, 256 colour words each (the code's two tables at the file's bytes 0x219A8 and 0x21DC0).
 

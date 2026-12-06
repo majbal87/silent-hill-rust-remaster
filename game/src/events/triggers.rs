@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What starts an event (translation event/triggers.rs): each frame of gameplay the events of the map's table whose
 //! story flags allow them are checked in order against where Harry is (a box, a point he faces, a turned box), and how
 //! they start (every frame, only while it is not the event already running, by the action button, by an item used

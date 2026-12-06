@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The picture shown again (the window's rule, the owner's word, Nov 29: every refresh the screen asks for shows a
 //! picture, as his Remaster does, and nothing is drawn twice). A refresh whose picture would be the last one drawn
 //! again, bit for bit (`Renderer::repeats`), is shown from a picture held here: one pass laying it texel for texel on

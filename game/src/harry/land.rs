@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's move and his landing (decision FEEL: move and land, translation actor/player/update.rs:147-246): his speed
 //! slowed on a slope, the move collided with the walls and the characters, the run distance counted, then the ground:
 //! he stands on it, and a drop of 0.65 metre or more makes him fall. His root bone follows him.

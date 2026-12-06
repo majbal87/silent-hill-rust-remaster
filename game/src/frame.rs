@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game's frame (U0): one call is one frame, called by the app after its wait and its controller read; it never
 //! waits. The states' times count every frame. The logos run one frame of their own loop per call, the whole loop one
 //! tick of the main loop: its first frame takes the tick's top. A logo changes the state inside a frame it shows, so

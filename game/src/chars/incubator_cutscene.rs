@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Incubator in the cutscenes (map7_s03: its kind's update outside the fight). Like a story character it does what the
 //! scripts set: its control state picks an animation on the state's first step, and it moves at the scripted speed along
 //! its heading, on the ground plane, without collision. The bloody Incubator works the same way.

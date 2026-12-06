@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The endings and the game cleared (map7_s03): the place's event functions 3 to 8 (its table on the disc), the ending
 //! chosen, the scenes after the last fight, the staff roll's turn and the save marked cleared. The story after the fight
 //! is the place's event table: flags 578 onward run these one by one (docs/notes/endings.md). The room's own values, its

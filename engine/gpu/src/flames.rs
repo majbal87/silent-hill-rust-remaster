@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The fire's look (the owner's, Nov 15), set for the whole game and for each of the game's fires (the owner: "for each
 //! scene, maybe I need to control the intensity of the fire"; "HDR has elements set for the entire game, and also we
 //! can control it per scene"). A look the owner chose, not the game's rule: at the defaults the fire is drawn as before.

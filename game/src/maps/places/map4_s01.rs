@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The map map4_s01's own code: the antique shop, Cybil there, and the altar behind its cabinet.
 //!
 //! Harry pushes the cabinet aside and Cybil comes in after him: they talk along a track (the roads out of town, the girl

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The Incubus (map7_s03): the last boss of the good endings, the god Alessa gives birth to. The place's scripts set its
 //! control state: it appears (`appear`), dies in the ending's scene (`die_in_scene`, then lies fallen), or starts the fight
 //! (`start_fight`).

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Each step's commands made ready to play, off the sound's thread: every command placed on its output sample of one
 //! timeline, the samples and streams it names taken from the stores, the reverb's settings made ready at the output rate.
 //! The sound's thread then only plays them: no store, no lock, no work beyond the sound.

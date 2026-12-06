@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The in-game frame, in the translation's order (game_states.rs:93-178): the fade-in on the map's first frame; the
 //! play state's frame (gameplay with the world's time, any other with the world stopped); the loading's end tested;
 //! the map's world objects, the cutscene borders and the music; then, unless the music is paused for a load, the

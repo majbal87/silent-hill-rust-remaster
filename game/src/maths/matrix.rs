@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Matrices (U6): the product, a rotation read back as angles, and a coordinate system placed from a position and
 //! angles. The 3D scene's (decision MATHS3D): a coordinate system's rotation and move, the rotation of a vector,
 //! compose, world to view and the view matrix, each with the game's rounding.

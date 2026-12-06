@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Rumble: the game's two motors after its steps, turned into strengths for the player's controller's haptics.
 //!
 //! The game decides its motors (its patterns, its curves): a small motor on or off and a large one 0-255. How hard a

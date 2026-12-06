@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The camera's run each frame: what it knows before it moves (the view button, the picture's angles, the
 //! through-door rail, the nearest enemy, the roads near the subject), how it moves this frame (`mode`), how far it
 //! looks ahead and how much from the subject's eyes, and the flags and parameters that follow.

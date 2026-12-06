@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The app's own things on the Mac beyond its windows: an item of its own in the app menu, the Mac's alert to ask the
 //! player one thing, Finder showing a folder, another running copy brought to the front, and what the Mac keeps for the
 //! app by its bundle (the bundle's place and id, the user's cache folder), and the app's quit. For the app's Uninstall (app/src/uninstall.rs) and Bring Saves…

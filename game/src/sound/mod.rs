@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The game's sound (U8a the song reader, U8b the notes, U8c the sound requests): the song player's maths in their own
 //! units; at the voice the result becomes the mixer's plain rate (pitch / 4096) and amounts, the one conversion. Every
 //! note gets a voice of its own; the mixer has no cap.

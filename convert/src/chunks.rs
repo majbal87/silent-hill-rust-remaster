@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Converts the map chunks (decisions SCENE, NOCAP): every IPD file of the file table (a map chunk) into the record
 //! `chunks/<NAME>` (game::records::chunks::Chunk), and the list of them in the table's order into `chunks/chunks`.
 //!

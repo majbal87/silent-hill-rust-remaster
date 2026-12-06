@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A gun's shots (the translation's actor/combat.rs:343-470): the shots due in the stretch of the attack's window just
 //! checked, each its rays fired from the attack's place along its aim moved off by up to the spread, within its sector
 //! of the turn; a ray that meets a character hits it. Harry's handgun and rifle (one ray a shot, no interval) are aimed

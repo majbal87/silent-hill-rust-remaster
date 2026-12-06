@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What exists this step: the game hands the engine one `Frame` per game step, plain data in real 3D, never draw
 //! commands. The camera, the rooms, the models, the characters' bones, the lights, the environment (ambient, tint,
 //! fog) and the effects (`Item`s: sprites, streaks, decals) are all in world space, so a renderer keeps depth, facing

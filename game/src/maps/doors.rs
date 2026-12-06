@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The doors' events the places share (facts: Version 2's maps/map2_s00.rs and event/doors.rs, the places' key events):
 //! a door that is jammed, locked or unlocked, and a key used on a door. One rule each; a place's event names its door by
 //! the map point of its event and its keys by a table of its own (`KeyUse`).

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! HDR turned on and off again while its drawing is still being made aside (the window's rule, `set_looks_aside`:
 //! made on a thread of its own, never waited for): the still picture after it is the one on screen again
 //! (`Renderer::repeats`), as before HDR was touched, so a menu, the pause or a map is shown from the held picture and

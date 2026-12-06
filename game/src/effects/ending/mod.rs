@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The endings' effect (map7_s03): the sparks thrown out over a glowing grid of the screen, the flash's stars and rays, and
 //! the sprites the endings' cutscenes spawn (tilted streaks falling, the sparkles they become, their pieces and splashes);
 //! and, in the scene before the fight, the glows on a character's bones (a sparkle on each bone but the root).

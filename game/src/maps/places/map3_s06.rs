@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The place map3_s06: the hospital's first floor, back from the other world. Harry wakes ("Was I dreaming?") and Dahlia
 //! is there: a cutscene (her door, the ambience started again, "It's you...", the darkness devouring the town, the other
 //! church, the mark of Samael) after which she leaves and the Antique shop key lies where she stood. The save point, the

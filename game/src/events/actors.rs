@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The actors' scripted moves (translation event/actors.rs): their animations and the paths they walk. Harry's go
 //! through his own script functions (game/src/harry); another character's through the characters' shared script
 //! functions here (translation actor/common.rs's character animation and path walk), on its place in `w.chars`.

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The map's rooms and the room Harry is in (decision MOVE): each frame the room at Harry's place is kept in the save
 //! (it picks the room's music). The room at a place is the one the map names there by its own places (the town's
 //! streets: a grid of 5 columns by x and 5 rows by z within their bounds), else the one its room grid names (40-metre

@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What the game asks of the app's window, and what the window tells it back (the owner's menus, Nov 15): the title's
 //! EXIT ends the app, the Graphics & Music page's Display row puts the window in or out of full screen. The game
 //! writes its asks here during its step; the app takes them after the step and tells the window's full screen before

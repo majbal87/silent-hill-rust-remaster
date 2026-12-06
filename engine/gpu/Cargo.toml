@@ -2,6 +2,8 @@
 name = "engine-gpu"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 # The renderer: the graphics card draws the real 3D scene the game hands over (engine::scene) and its 2D canvas
 # (engine::draw2d), from the meshes, pictures and skeletons the disc reader wrote (engine::assets). No window here:

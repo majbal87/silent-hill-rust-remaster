@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The picture's settings (the owner's word, Nov 15, 10:45 pm; docs/notes/picture.md): the resolution the picture is
 //! drawn at and how it is scaled to the screen (Version 1's Screen Scale, Size and Resolution rows), and the jitter
 //! (the game's own dither, laid over Full Color by a strength). One value, read from the app's settings file, changed

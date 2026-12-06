@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The characters' animations (decision MOVE): the animation a model plays and how each of its statuses plays it
 //! (`playback`), the bones the keyframes set and their world matrices (`bones`), a model's skeleton of parts
 //! (`skeleton`), and the cutscene tracks that move the characters and the camera (`cutscene`). The rules, maths,

@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Nowhere, its second part (map7_s02): the room's music; the pick-ups lying about (the same as map7_s01's under the same
 //! flags) and the items found here (the Ankh, the Disk of Ouroboros, the Key of Bethor in the jelly beans' bag, the Dagger
 //! of Melchior in the refrigerator, the Key of Aratron on the live wire) or left from the first part (the screwdriver,

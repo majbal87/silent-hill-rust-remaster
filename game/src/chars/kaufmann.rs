@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Kaufmann: the doctor Harry meets in the hospital, the motel and the endings (map3_s00, map5_s02, map5_s03, map7_s02,
 //! map7_s03). Each control state plays one animation (standing, walking at walking speed, his scenes' gestures), many
 //! swap his meshes (a hand holding a gun, a bottle) by place and by keyframe, state 7 fires his gun at keyframe 95, state 9

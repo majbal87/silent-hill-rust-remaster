@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The readout (the owner, Dec 2: "it could be on one of the black bars, just how much CPU, how much GPU ... like a
 //! terminal"; "Just package macmon, it's already good, so use it"; "how Macmon is doing it. I just want you to copy its
 //! behavior"): the pictures a second, and at its fuller level macmon's own boxes, in the black bar beside the game's

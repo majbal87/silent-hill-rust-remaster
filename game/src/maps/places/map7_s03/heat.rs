@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The two glowing grids of the scene before the last fight (map7_s03): the blast Dahlia throws at Cybil (20 embers thrown
 //! out from between the two) and the vial's burst at the bin (100 pieces flying out from where it breaks).
 //!

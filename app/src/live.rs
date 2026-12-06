@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What SH Studio saves taken while the game runs, as Version 1's game takes SH Studio's saves (its frontend's
 //! hdr_settings.rs, lit_places.rs, feel_game.rs, note.rs, dualsense.rs): each file it reads looked at about once a
 //! second (its modified time and length), a new save read and applied from the next step; a file that cannot be read

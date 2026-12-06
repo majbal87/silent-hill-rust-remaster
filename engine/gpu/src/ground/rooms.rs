@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A room's faces' texels at the disc's conversion (`face_texels`; the owner, Nov 22, of a lamp on the infirmary's
 //! desk: "the light doesn't have shade below it or grounding below it"). The small things a room holds are the room's
 //! own faces (a desk's lamp, a bottle, a jar, a cup on its saucer, plates), and at the rooms' 6 cm texel a lamp's foot,

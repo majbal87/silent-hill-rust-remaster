@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Each place's ambient sound (decision SOUND3D): as a map loads, its ambience's sound bank loaded when it is other than
 //! the one loaded, every sound cut first; in Old Silent Hill's streets the story picks which (translation
 //! audio/music.rs:39, :198-216).

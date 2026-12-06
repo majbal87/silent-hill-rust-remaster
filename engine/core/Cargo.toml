@@ -2,6 +2,8 @@
 name = "engine"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 # The engine's plain-data faces: what the game asks for and hands over, with no window, graphics card or sound device,
 # so the game's rules build and test without a screen. The engine never depends on the game.

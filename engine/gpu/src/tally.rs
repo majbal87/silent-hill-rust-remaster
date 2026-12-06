@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! A check's count of one picture (tools/drawn-check; nothing here is used when the app draws its picture), on the card
 //! so a check can run at the player's size at the speed of play: the picture is drawn three times (`Check`), and for
 //! each draw (a record's number) the card counts the pixels it is seen on, those where the shaken picture differs from

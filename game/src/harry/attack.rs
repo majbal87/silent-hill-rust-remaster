@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! Harry's attack each frame (translation actor/player/attack.rs, Version 2's copy), after he is drawn: where it comes
 //! from (his right foot, or his right hand once he aims), the motor weapons' exhaust while their power lasts, which way
 //! it goes (a gun at its target or straight ahead, a gun's muzzle flash while it fires; a blow from the weapon's point

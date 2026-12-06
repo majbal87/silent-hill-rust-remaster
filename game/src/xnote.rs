@@ -1,3 +1,9 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! What the window's X note asks of the game: Continue (the load hold: while the main loading screen with Harry
 //! running is up, the game's file queue waits for the player's X) and Skip (hold X: where the game acts on its skip
 //! button, the app gives it that button once the ring is full). The game's rules are not changed: the checks below

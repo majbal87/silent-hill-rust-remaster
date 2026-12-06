@@ -1,3 +1,8 @@
+// Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
+// SPDX-License-Identifier: GPL-3.0-only
+// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
+// https://github.com/majbal87/silent-hill-rust-remaster
+
 //! The loop as plain logic: each screen callback reads the controllers, runs every due game frame one at a time,
 //! hands over the scene when a step drew, and draws the last two steps blended at the time the picture will be shown.
 //! A step that asks for a picture of its own is drawn before the next step runs (the rest run at the next callback).
