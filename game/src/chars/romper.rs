@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Romper, the hunched ape, as every copy of the game's code runs it: map2_s02, map4_s02, map5_s01 and map6_s00, the
 //! same code in each, each place's tables its own file's (the anim table, the collision-shape keyframes and the strides;

@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The effect slots (decision BLOOD; the translation's gfx/fx/effects.rs): the one list every short effect of the map
 //! lives in (a drop of blood, a pool, a muzzle flash, a puff of smoke, a flame, a shard, a glow...), each slot run each

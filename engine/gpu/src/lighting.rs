@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The light and the fog as the card takes them: the frame's environment and its light written into the view's record,
 //! a character's fog worked out once for the whole character as the game does, and what is far enough to be wholly

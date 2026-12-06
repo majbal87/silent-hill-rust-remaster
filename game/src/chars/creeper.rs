@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Creeper, the giant cockroach: the same code in every place that holds it (map1_s02, map1_s03, map3_s01, map3_s02,
 //! map3_s05, map5_s00), each copy on its own place's tables, one place's difference as data (`NO_STATIC_PLACES`).

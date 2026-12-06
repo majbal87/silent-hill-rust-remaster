@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Twinfeeler: the giant larva in the pit below the fence (map4_s03), the boss there. It lives under the ground, rises near
 //! Harry to spit acid at him and burrows again.

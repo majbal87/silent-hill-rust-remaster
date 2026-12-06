@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The player's saves as our own files in one folder: `save-<number>.save`, one file a save, as many as the player
 //! makes (no fixed count, no places to fill). Each holds the game's save record as bytes; the game decides what is in

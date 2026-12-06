@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The dirt the Twinfeeler throws up (the rule half): dust clouds (16, each a 12 by 11 grid of heat that rises and spreads), marks
 //! where a leg comes out of the ground off its patch (16), a crack (3) and rubble (2) where the ground breaks, and its dirt slots (3) that run

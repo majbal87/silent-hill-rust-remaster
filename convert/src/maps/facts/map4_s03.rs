@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! map4_s03, the fence that gives way and the Twinfeeler's pit below it: its file's facts.
 

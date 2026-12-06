@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The game's maths on plain values, each with the original's rounding. Konami's core (U0): sine and cosine from the
 //! sine table (4096 a turn), `atan2`, `rotate_z`, the rotations from three angles in their orders, fixed point, the

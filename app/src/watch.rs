@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! A check's watch of a headless run (`--watch <file>`; tools/drawn-check reads the file): what each picture drew, by
 //! the game's own names, so a thing that comes and goes when the game did not ask is found and named. Nothing here

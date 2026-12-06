@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Harry's weapon as his own parts take it (translation actor/combat.rs:1396-1450, actor/player/setup.rs:72-120,
 //! sounds.rs:218-236, scripts.rs:150-170, gfx/chara_model.rs's held item; Version 2's copies): the weapon equipped

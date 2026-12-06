@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Gunfire (the translation's gfx/fx/gunfire.rs; decision BLOOD's shared slots): a shot puts a muzzle flash (slot
 //! kinds 15-19, by the gun) and a few puffs of smoke (kinds 20-22) at the gun's muzzle; the chainsaw and the rock

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The designs of Harry's flashlight and radio the owner picked in SH Studio, read from the app's folder at the start
 //! (a feature he asked for: game/src/chars/on_harry.rs). SH Studio's Save writes the picks into the settings

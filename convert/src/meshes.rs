@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The drawing data made ready for the graphics card, once (GUARD row "Reading the disc"; study 2 piece 2): every
 //! model library's models and every chunk (a room) into `engine::assets::Mesh` records, and each character's bones

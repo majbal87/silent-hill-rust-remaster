@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The fog's values (gfx/env.rs's fog in V1 and V2): on or off, its near and far distances (256ths of a metre), its
 //! ramp (how much fog at each depth step, 0-255, made from the game's 17-point curve over the near distance), its

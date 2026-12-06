@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! What the resort's places (map5_s00 to map5_s03) share beyond the common script steps: the camera cut to, Harry put
 //! at a place, the light handed to a scene's track and given back, Harry's and the item in his hand's show and hide,

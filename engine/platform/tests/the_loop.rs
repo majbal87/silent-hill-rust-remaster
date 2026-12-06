@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The loop, headless: a fake screen clock (60, 120 and 59.94 a second, and irregular callbacks) drives the `Runner`
 //! with a stand-in game that steps as the game's own rules do (a tick every two game frames in play, every one in

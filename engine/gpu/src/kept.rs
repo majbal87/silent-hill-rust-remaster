@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! A step's 3D picture kept, then laid back over later steps' 3D pictures as it dissolves (`scene::Frame::kept`, the
 //! game's own kept picture: the people of a vision fading into the empty room), rules-track E9: a frame operation over

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The paper maps' pictures, by their paths in the file table (P8), each converted whole: the 14 paper maps (files 1896
 //! to 1909, 320 x 480 texels of 256 colours: a map row is two of the picture's rows, the paper map screen being a

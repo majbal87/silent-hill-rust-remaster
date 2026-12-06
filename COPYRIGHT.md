@@ -24,16 +24,12 @@ https://github.com/majbal87/silent-hill-rust-remaster. That page is its home.
 
 ## The licence
 
-The GNU General Public License, version 3 (the file `LICENSE`), with the additional terms in `ADDITIONAL-TERMS.md`,
-which are about one thing: keeping the credit.
+The GNU General Public License, version 3 (the file `LICENSE`).
 
 ## If you use this work
 
-You are welcome to read it, build it, change it and share it. In short, the licence and the additional terms ask you to:
+You are welcome to read it, build it, change it and share it. The licence asks you to keep the notices at the top of
+the files, to say that you changed it and when, and to share your own source under the same licence.
 
-- keep the notices at the top of the files, and keep `LICENSE`, this file and `ADDITIONAL-TERMS.md`;
-- say that you changed it, and when;
-- keep the credit "Silent Hill Rust Remaster by Majbal87" with the link to its home;
-- share your own source under the same licence.
-
-The files themselves say it exactly; this list is only a summary.
+One request beyond the licence: if you share a build or build something on it, please keep my name on it and link
+back to its home.

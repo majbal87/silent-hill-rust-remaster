@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The still models' grounding while playing (gpu::ground; the owner, Nov 22: "the save note, the items like health
 //! pack, bullets, so on, they don't have any grounding effects around them", and "when I pick an item and it

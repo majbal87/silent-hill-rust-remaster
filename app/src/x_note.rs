@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The X note (the owner's, from Version 1; its size and place his, SH Studio's X Note page: note.txt): the window's
 //! note and the two things it speaks for, in the window only (a replay never holds or skips by X: its pads reach the

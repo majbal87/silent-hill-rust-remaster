@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Larval Stalker's tables beside its anim table (38 entries): its collision-shape keyframes, one table after the
 //! other as the file lays them out (its code reads on past a table's last row into those after it).

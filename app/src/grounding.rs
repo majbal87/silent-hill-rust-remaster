@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The rooms' grounding (engine::looks), traced once at the disc's conversion and kept with the records: the owner's
 //! rule (Nov 16), "use that ray tracing to help us figure out the look, but then we'll bake it inside the environment so

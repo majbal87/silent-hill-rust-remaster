@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The places' own 2D pictures (drawn over a place's scene by its scripts), by their paths in the file table: each
 //! place's package lists its own. The old town's: the sketchbook's cover, the doghouse's inside, the map on the wall,

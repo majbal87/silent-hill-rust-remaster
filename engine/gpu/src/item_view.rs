@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The item view (rules-track E3, `engine::scene::ItemView`): what the game shows in a 3D view of its own (the item
 //! picked up turning before the camera, the inventory's ring and equipped weapon), drawn with its own camera, lights

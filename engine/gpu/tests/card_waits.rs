@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The card's waits end on their own (gpu::device `settle`, 20 s): a command buffer the card never completes, here a
 //! compute job that runs for ever (the Mac's card cancels it, or it runs on), is not waited for past the bound.

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Converts the paper maps' tables (P8): the record `paper_maps/paper_maps` (game/src/records/paper_maps.rs), read
 //! from BODYPROG once the file is checked, each table found by its byte offset in the file (a fact of its layout). The

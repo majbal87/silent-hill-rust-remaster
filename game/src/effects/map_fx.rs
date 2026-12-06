@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! What the map's own effects share (the water, the steam, the fire, the shine; Version 1's and Version 2's
 //! gfx/fx/effects.rs): which of the map's systems run, the step of the one that runs (before the slots: its fire, else

@@ -1,8 +1,6 @@
 #!/bin/sh
 # Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 # SPDX-License-Identifier: GPL-3.0-only
-# Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-# https://github.com/majbal87/silent-hill-rust-remaster
 
 # Builds the shareable app: one bundle that carries inside itself everything the game uses that is not the player's own
 # disc or saves (app/inside/, read by app/src/inside.rs: the owner's looks, effects and feel, Harry's flashlight and

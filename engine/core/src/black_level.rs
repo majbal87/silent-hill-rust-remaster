@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Black Level's settings, Version 1's (the owner's word, Nov 15; docs/notes/black-level.md): on or off, COLOR for each
 //! Brightness Level, Black Level in Lit Places and its amount. One value, read from the app's settings file, changed by

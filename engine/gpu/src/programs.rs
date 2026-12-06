@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The programs file: each drawing program's first compile stage, carried inside the app, so a Mac makes only the
 //! second stage and a made mix of settings is read back at once (vendor/wgpu-hal-25.0.2/src/metal/programs.rs, where

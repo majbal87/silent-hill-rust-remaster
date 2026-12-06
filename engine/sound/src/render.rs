@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The renderer: plays each step's events on their samples, in floating point, at the output rate, in blocks of any
 //! size. A plain function of what it is given: the same steps give the same sound every run, offline or on the

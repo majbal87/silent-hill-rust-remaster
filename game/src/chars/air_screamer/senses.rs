@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! What an Air Screamer senses of Harry: whether it sees his head (by the light, nothing in the way), hears his steps
 //! (his noise's reach, a circle ahead of it) or is drawn to him (how much he faces it and aims at it, a circle ahead of

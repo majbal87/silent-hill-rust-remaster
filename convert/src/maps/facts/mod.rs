@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Each place file's facts, one file per place: the file's size and hash, and each table's byte offset in that file
 //! (a fact of the file's layout, named per table and per message text) with its count where the file does not end it.

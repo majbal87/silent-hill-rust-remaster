@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The weapons: each weapon Harry can hold by the game's number for it, the weapon attacks (a weapon's number plus
 //! 10 for a hold, 20 for a multi-tap; the kick and the stomp), what each weapon takes from the weapons' tables when he

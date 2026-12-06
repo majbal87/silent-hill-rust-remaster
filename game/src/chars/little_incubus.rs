@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The little Incubus (map7_s03): the little one of the ending with the vial found, a character that only plays its animation,
 //! with two bones (1 and 7) that grow in from nothing over its first 8 seconds, easing out (a quarter turn of a sine).

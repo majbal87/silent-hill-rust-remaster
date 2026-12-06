@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! A model's skeleton (translation anim/skeleton.rs): its nodes, each a part of the model's file and the bone it is
 //! drawn with, in the file's drawing order; parts shown and hidden. Drawing it is the scene's (decision CHARS-DRAW).

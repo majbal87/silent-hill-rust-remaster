@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The window's other size: a Resolution level's picture is laid on an output taller than it and native on one no
 //! taller, so the switch between a window and the full screen (Cmd+F, the green button) in play can meet settings no

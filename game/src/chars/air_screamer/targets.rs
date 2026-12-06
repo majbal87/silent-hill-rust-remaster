@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Where an Air Screamer heads on the maps after the café: on the ground or in the air at a spot, near its spawn point, at
 //! Harry's edge, away from where its head aims, where it meets Harry. Each sets its target and picks its waypoint

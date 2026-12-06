@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The window's note over the finished picture: a small picture of the window's own pixels (the app makes it: the X
 //! note's button, ring and word) laid over the output after the final pass, never in the game's picture and never

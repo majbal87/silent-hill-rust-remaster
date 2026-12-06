@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Mac's controllers through Apple's Game Controller framework (any controller it takes: over a cable or
 //! Bluetooth), the keyboard through the window, and rumble through each controller's haptics (Core Haptics).

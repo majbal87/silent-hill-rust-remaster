@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Converts the file table (U1b): the record `files/files`, one entry per file in the game's own numbering (file 0
 //! first), each with its folder, name, type (our own name for the console's picture, sound bank and model files, the

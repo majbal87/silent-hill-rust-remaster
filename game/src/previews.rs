@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Brightness screen's five small pictures (Version 1's, its addons brightness_screen.rs; its design, option C
 //! "Preview": Harry at the café's door with the fog behind, the Infirmary's cabinet, the red room's rust wall and its lit

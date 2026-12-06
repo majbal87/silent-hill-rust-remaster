@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The ghost of the child Alessa: the visions in Nowhere (map7_s01, map7_s02). Each control state plays one animation (two
 //! walks at the scripted speed, then states 6 to 11; state 6's leads into state 7's at keyframe 63); she moves on the

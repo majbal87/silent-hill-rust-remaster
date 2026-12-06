@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! What holds Harry's things, and their colours, as SH Studio's On Harry page has them (its on_harry_kit.rs, the same
 //! rules here): a long lamp's breast pocket, the radio in his own back pocket, and the colour the owner gives an item or

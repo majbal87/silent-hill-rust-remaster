@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! A still model's grounding, baked as the disc's conversion bakes it and laid while playing (gpu::ground's still
 //! models): a box standing on a floor darkens the floor round it the step it is drawn standing still, and the step it

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The readout over the finished picture (gpu::overlay, `Renderer::set_readout`): drawn into an offscreen picture and
 //! read back. With none set the picture is the one drawn before there was any, byte for byte; with one set only its own

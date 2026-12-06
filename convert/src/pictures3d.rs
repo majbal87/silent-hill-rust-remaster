@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The 3D scene's pictures, converted once into full colour (`engine::assets::Picture`, the record `pictures3d/<name>`),
 //! each named: one picture per picture file and palette, one layer per colour row the game can draw it with (which row

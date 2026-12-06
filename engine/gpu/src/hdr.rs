@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! HDR: the picture with light brighter than white on a screen with room above white (the owner, Nov 15; its settings:
 //! engine::hdr). With it off, or on a screen with no room above white, the renderer draws today's picture exactly, by

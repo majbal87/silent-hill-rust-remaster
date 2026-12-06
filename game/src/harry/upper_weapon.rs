@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Harry's upper body with a weapon (translation actor/player/upper_states.rs:235-779, upper_body.rs:155-362; Version
 //! 2's copies): raising the weapon (a gun locks onto the enemy found ahead; ours: not topped up silently), the

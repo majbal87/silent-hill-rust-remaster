@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The larvae: small Twinfeelers that crawl about the pit until the place's script wakes the kind's own update. Each has a kind by its spawn's
 //! state step (18 to 20): its size, height, tilt and heading; it crawls, 1 health; a hit kills it; alive it cries now and then; at the

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The DualSense's own sound device on the cable: 4 channels at 48 kHz, 1-2 its speaker, 3-4 the grips' actuators,
 //! played by `feel::CablePlay` on the device's own thread. Opened by the rumble thread while the feel plays on a

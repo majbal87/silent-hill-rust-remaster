@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Attacks and hits (decisions STALKER, STALKERHOME, HARRYTABLES, BLOOD): a character's or Harry's attack during a
 //! window of its animation, a blow's reach swept each frame from last frame's direction to this frame's, a gun's rays

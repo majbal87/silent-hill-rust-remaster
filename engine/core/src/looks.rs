@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The new looks over the game's own light (the lead's design from the research, Nov 16; shown to the owner as
 //! pictures before anything goes into his game). Three, each with its own switch; with all three off the renderer draws

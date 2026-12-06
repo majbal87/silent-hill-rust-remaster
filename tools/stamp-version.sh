@@ -1,8 +1,6 @@
 #!/bin/sh
 # Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 # SPDX-License-Identifier: GPL-3.0-only
-# Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-# https://github.com/majbal87/silent-hill-rust-remaster
 
 # The app's version, set in one place: app/macos/VERSION, a number the lead raises at each install (the owner, Dec 3,
 # 7:20 pm: "Just call it version, not December. Version, this, 1 point whatever. So we can keep track of those."):

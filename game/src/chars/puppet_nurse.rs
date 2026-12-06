@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Puppet Nurse and the Puppet Doctor: the hospital's puppets, one code for both kinds (the doctor takes its own
 //! stats and sounds), held in map3_s03, map3_s04, map3_s05 and map7_s01, all four copies the same.

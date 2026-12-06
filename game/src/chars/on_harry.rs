@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! A feature, not the game's rule (the owner's word, Nov 15, 2026): Harry's flashlight and pocket radio drawn on him as
 //! the owner designed and placed them in SH Studio (its On Harry page: ~/projects/sh-studio, port/studio/src/

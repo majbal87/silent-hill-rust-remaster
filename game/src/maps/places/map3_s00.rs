@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The place map3_s00: the hospital in the fog, first floor. Harry meets Dr. Kaufmann: the door shuts behind him,
 //! Kaufmann comes in with his gun raised, they talk along the cutscene's track and Kaufmann leaves. The save point, the

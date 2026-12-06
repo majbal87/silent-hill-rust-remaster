@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The item models made ready for the graphics card, once (study 4 piece C: "item models go through the same mesh
 //! builder"): every model file of the items' folder (the item sets the maps share, `ITEM/IT_00n.TMD`; the items picked

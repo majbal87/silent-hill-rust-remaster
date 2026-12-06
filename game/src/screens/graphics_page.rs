@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The GRAPHICS & MUSIC page (the owner's word, Nov 15, 10:45 pm and the menus' that night): Version 1's page (its addons
 //! settings_page.rs), opened from the last row of the game's Options and from the pause menu, with first LOOK (Original

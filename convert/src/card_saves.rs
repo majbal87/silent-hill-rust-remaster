@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The game's saves as the console's memory card keeps them, read from the files players have of their cards: whole
 //! card images and single saves taken off a card. Read only; the player's import (the app's `saves_import`) brings them

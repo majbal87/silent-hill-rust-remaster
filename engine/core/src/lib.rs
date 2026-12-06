@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The engine's core: the plain-data faces the game calls and hands over. No window, graphics card, sound device or
 //! thread of the game's own lives here, so the game's rules build and test without a screen. The engine knows nothing

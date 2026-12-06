@@ -1,8 +1,6 @@
 #!/bin/sh
 # Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 # SPDX-License-Identifier: GPL-3.0-only
-# Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-# https://github.com/majbal87/silent-hill-rust-remaster
 
 # list.sh BIN RECORDS APPDIR WORK: the pack step's listing (pack.sh step 1, also run alone): every program text the
 # build BIN can ask, with its facts, into WORK/texts (<key>.metal and .info). The game run headless twice, as an HDR

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The 3D picture softened (`scene::Frame::softened`): the game's own blurred picture of a vision, a frame operation
 //! over the 3D and under the 2D. The picture as it stands is copied and laid back over itself a screen pixel left,

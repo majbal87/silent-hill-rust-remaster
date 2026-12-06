@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Mac's screen clock and window: a winit window whose view holds a `CAMetalLayer`, and a `CAMetalDisplayLink` on
 //! that layer as the screen's clock. Built here, run only by the app (`run_window`; no test calls it, and the app asks

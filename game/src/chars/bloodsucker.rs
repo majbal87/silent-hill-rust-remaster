@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Bloodsucker (map3_s03, the hospital's basement, and map7_s02, Nowhere): the mass of tubes that drinks from a body
 //! and lashes out when Harry comes close. It stays where it is: it plays its animations (by its step: which of its three

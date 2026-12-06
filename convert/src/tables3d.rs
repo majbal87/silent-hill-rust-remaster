@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The 3D tables, converted once (decisions FEEL, LIGHT): the record `tables3d/tables3d` (game::records::tables3d),
 //! the game's own values read from BODYPROG once the file is checked by its size and hash, each table at its byte

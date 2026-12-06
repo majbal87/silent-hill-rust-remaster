@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The model libraries, converted once (decisions SCENE, NOCAP): a map's global models, a character's body parts and
 //! the other model files, each one record `models/<FOLDER-NAME>` (`models/BG-THR_GLB`, `models/CHARA-HERO`) holding

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The player's disc, opened and checked (U1a, the disc reader moved): a `.cue` sheet naming one MODE2/2352 data track
 //! in a `.bin` of raw 2352-byte sectors (or the `.bin` itself), the ISO 9660 files of its root, and the program files'

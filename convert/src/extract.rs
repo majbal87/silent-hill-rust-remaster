@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! A file's bytes from the disc (U1a): by its path in the game's file table (BODYPROG and B_KONAMI decrypted; a
 //! stream-folder file as its 2336-byte sectors, running to the next file's start), or by its name in the disc's root.

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! What the app carries inside itself (the owner, Dec 1: "it carries all of the things inside it... it should be inside
 //! the game"): everything his Efficient game uses that does not come from the disc, so on a Mac with only the app and

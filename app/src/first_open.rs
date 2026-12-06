@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The first open: the app opened with no prepared game and no disc given (the player's double-click). Before the
 //! game's window, the app's own window (platform::panel) asks the player to choose their Silent Hill game with the

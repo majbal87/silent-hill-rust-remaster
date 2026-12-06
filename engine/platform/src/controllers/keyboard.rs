@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The keyboard as a controller: the fallback when none is connected, and extra keys for the player's when one is. The
 //! keys are where they sit on the keyboard (winit's physical key codes), so the map holds on any keyboard layout.

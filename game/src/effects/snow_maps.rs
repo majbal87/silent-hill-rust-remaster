@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! Each map's own rules for its snow and rain. Every map with snow or rain runs the one particle system (particles.rs)
 //! with its own: whether it has snow, rain or both; how many particles (450 on map 7_s03, else 300); how far round the

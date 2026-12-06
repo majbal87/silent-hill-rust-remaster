@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The app's own small window before the game's, on the Mac: a line of a few words over a few more, a bar showing how
 //! far along something is, and buttons; and the Mac's own file chooser over it. AppKit's own controls, on the main

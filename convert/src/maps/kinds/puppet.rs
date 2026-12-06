@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Puppet Nurse's and Puppet Doctor's tables beside their anim tables (46 entries each, the doctor's right after the
 //! nurse's, their stats right after that). One code runs both kinds, so all its tables are the nurse's layout's; the

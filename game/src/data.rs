@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The game's tables from our records, by name (U1b): `GameData`, read once from the records the converter made from
 //! the player's disc (`files/files`, `tables/tables`, `maps/maps` and `tables3d/tables3d`), each field by its name; and the song record (`songs/<NAME>`),

@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The mixer's face: what the game and the disc reader hand the sound, as plain data. No sound device and no mixing
 //! live here; the real mixer (engine/sound) drains what each step sends and plays it on the device at its own rate.

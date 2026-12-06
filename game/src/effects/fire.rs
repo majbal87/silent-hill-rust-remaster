@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The map's fire (Version 1's and Version 2's gfx/fx/fire.rs and the fire step of effects.rs: maps 1_s05, 3_s05 and
 //! 4_s01): a column of flakes that rise and swirl while they burn from yellow to red, now and then a glint, and after a

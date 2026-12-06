@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The place map2_s01: the Balkan Church, in the old town. Harry comes in and Dahlia is waiting ("Were you ringing that
 //! bell?"); she speaks of the girl and the path of the hermit, gives him the Flauros and the Drawbridge key, sends him to

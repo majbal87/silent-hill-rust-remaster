@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Hanged Scratcher's tables beside its anim table (54 entries): its collision keyframes, one table of 99 rows that
 //! follows the anim table directly. Each of its animations has its stretch of rows, and the kind's code reads them across

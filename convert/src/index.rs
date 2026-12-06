@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The disc's index (U1a): the game's file table, read from the main program file by its byte offset in that file (a
 //! fact of that file's layout). The game finds every file by its start sector from this table, never by the ISO 9660

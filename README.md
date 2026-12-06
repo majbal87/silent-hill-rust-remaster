@@ -74,8 +74,7 @@ authors are not involved in this project and don't endorse it.
 ## Sharing it
 
 You're welcome to share it, fork it and build on it; that is what the source is here for. If you do, please keep my
-name on it and link back to this page: "Silent Hill Rust Remaster by Majbal87". [COPYRIGHT.md](COPYRIGHT.md) says who
-made what, and [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md) has the exact terms for keeping the credit.
+name on it and link back to this page. [COPYRIGHT.md](COPYRIGHT.md) says who made what.
 
 The app I release comes only from the [Releases page](https://github.com/majbal87/silent-hill-rust-remaster/releases)
 here. A build from anywhere else isn't mine.
@@ -83,8 +82,8 @@ here. A build from anywhere else isn't mine.
 # The source
 
 Everything from here down is for anyone who wants to read the code, build it or change it. The tag `v1.4` is the
-exact source the Version 1.4 app was built from. Since then only the notices at the top of the files and the pages
-about credit were added; no code was changed.
+exact source the Version 1.4 app was built from. Since then only the notices at the top of the files and
+`COPYRIGHT.md` were added; no code was changed.
 
 It isn't an emulator. No PlayStation processor, BIOS or program runs in it, and none ships with it. Where the game's
 look and sound depend on how the console's chips behaved (the sound chip's reverb and envelopes, the graphics chip's
@@ -179,8 +178,7 @@ GNU General Public License, version 3 (the file `LICENSE`), the licence of silen
     License as published by the Free Software Foundation, version 3.
 
 The translation into Rust and everything else here: Copyright (C) 2026 Majbal87, under the
-same licence, with no warranty, and with the additional terms in `ADDITIONAL-TERMS.md` (section 7 of the licence: keep
-the credit, do not misrepresent where the work comes from). `COPYRIGHT.md` says who holds what.
+same licence, with no warranty. `COPYRIGHT.md` says who holds what.
 
 The libraries the app is built from keep their own licences; the app carries every one's notice
 (`tools/licences/`, `app/macos/licences/`). `vendor/wgpu-hal-25.0.2/` is under its own (MIT or Apache 2.0).

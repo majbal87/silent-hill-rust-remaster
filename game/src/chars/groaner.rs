@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The Groaner: the skinless dog of Old Silent Hill's streets (and the other places whose files hold its code: map2_s02,
 //! map4_s02, map5_s01, map6_s00). The code of every copy is the same, instruction for instruction on the disc, but for two

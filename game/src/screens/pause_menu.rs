@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The pause menu's rows (the owner's menus, Nov 15; Version 1's pause menu, its addons game_menus.rs and the owner's
 //! design of Oct 16): under the game's own blinking PAUSED, in the style of the game's Options rows, Resume, Brightness,

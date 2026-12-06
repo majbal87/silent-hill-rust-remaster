@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The motion blur (decisions READBACK, BLURAT): the whole picture last shown drawn again behind everything the step
 //! draws, in the game's own colour for it: 127 of 128 on every `every`-th real frame (a darkening), else 128, the

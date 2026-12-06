@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! What the loop counts, for the measuring (Part 4): game frames run and their rate, catch-ups, time dropped after a
 //! stall, and the time from the controllers' read to the picture being shown. Plain numbers, read at any time; two

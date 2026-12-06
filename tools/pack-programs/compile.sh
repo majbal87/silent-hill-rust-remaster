@@ -1,8 +1,6 @@
 #!/bin/sh
 # Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 # SPDX-License-Identifier: GPL-3.0-only
-# Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-# https://github.com/majbal87/silent-hill-rust-remaster
 
 # compile.sh DIR [JOBS]: every program text in DIR (<key>.metal, listed by the game with SH_PROGRAMS=dump:DIR) compiled
 # ahead into DIR/<key>.metallib, the first compile stage, with Xcode's metal. The options are the game's own compile's

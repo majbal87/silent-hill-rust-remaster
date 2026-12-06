@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The map map4_s02's own code: Central Silent Hill's streets in the other world. Its objects: the KIDN04 model by
 //! (-119.8, 5.0, 107.9) m, solid while drawn; sixteen fans in four rows turning, their hum louder the nearer Harry is to the

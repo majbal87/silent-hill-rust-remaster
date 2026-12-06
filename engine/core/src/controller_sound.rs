@@ -1,7 +1,5 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The sound the controller plays: the voices the game marks for it (`mixer::Mixer::on_controller`), mixed apart by
 //! the sound's thread as the game mixes them (after each voice's volume, envelope and the master volume), handed to

@@ -1,8 +1,6 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
-// Keep this notice and the credit: COPYRIGHT.md, ADDITIONAL-TERMS.md.
-// https://github.com/majbal87/silent-hill-rust-remaster
 
 //! The exit key's shimmer in the sewer (map5_s00): thirteen effect slots of the map's kind 32, a patch of water and up to
 //! twelve glints at random over the key, each with a brightness that wanders each frame while Harry is in that part of the
