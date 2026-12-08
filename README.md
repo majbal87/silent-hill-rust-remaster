@@ -1,4 +1,4 @@
-# Silent Hill Rust Remaster
+# Silent Hill Rust Remaster (Rust Port)
 
 <p align="center"><img src="app/macos/AppIcon.png" width="360" alt="Silent Hill Rust Remaster"></p>
 
