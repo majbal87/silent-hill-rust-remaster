@@ -2,7 +2,8 @@
 
 <p align="center"><img src="app/macos/AppIcon.png" width="360" alt="Silent Hill Rust Remaster"></p>
 
-This is the original Silent Hill (PlayStation, 1999) as a native Mac app, rewritten in Rust.
+This is the original Silent Hill (PlayStation, 1999) as a native Mac app, rewritten in Rust. It isn't an emulator. The
+game runs natively, and its 3D is drawn by a new engine written for this app.
 
 ## Download and play
 
@@ -35,7 +36,9 @@ I tried to keep it the game you remember. It still runs at its original 30 steps
 cutscenes behave the way they did on the PlayStation. Only the picture is drawn at your screen's own rate (60, 120, up
 to 240).
 
-- Native resolution, up to 4K. The 3D doesn't wobble anymore, and the textures are the original ones, not filtered.
+- Native resolution, up to 4K. The 3D is drawn with sub-pixel positions, perspective-correct textures and a real depth
+  buffer, so it doesn't wobble, the textures don't warp, and nothing like PGXP is needed. The textures are the original
+  ones, not filtered.
 - HDR that adjusts to your screen by itself.
 - The flashlight is lit per pixel, and there are baked contact shadows where things meet the floor and the walls.
 - Full colour without banding, with a fine grain of the original dither kept on top (Jitter in the settings).
@@ -45,8 +48,11 @@ to 240).
 - PS5 controller support: vibration, trigger resistance on the guns, and sounds from the controller's own speaker
   (when it's connected with its cable).
 - Loading is instant, and about twenty of the original's bugs are fixed.
-- Every addition to the look and the controller can be switched off, and one setting puts the whole look back to the
-  original.
+- Almost every addition to the look, and every one on the controller, can be switched off in the menus. Setting Look
+  to Original draws the same 3D the PlayStation's way: the original resolution, snapped vertices, warped textures, and
+  the 15-bit colour with the dither. HDR, Black Level and Clear Maps have their own rows and are switched off
+  separately. It gets close, but it isn't pixel for pixel the PS1: it's the PlayStation's rules on a modern engine, and
+  it still sorts with the depth buffer.
 
 ## The story
 
