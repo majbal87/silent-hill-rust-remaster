@@ -40,29 +40,30 @@ If you'd like to see it before downloading, you can [watch the Remaster on YouTu
 
 [![Silent Hill Rust Remaster on video, the earlier video](https://img.youtube.com/vi/WkL1p0RmMbk/maxresdefault.jpg)](https://www.youtube.com/watch?v=WkL1p0RmMbk)
 
-## What you get
+## Features and enhancement touches
 
 I tried to keep it the game you remember. It still runs at its original 30 steps a second, so enemies, puzzles and
 cutscenes behave the way they did on the PlayStation. Only the picture is drawn at your screen's own rate (60, 120, up
 to 240).
 
-- Native resolution, up to 4K. The 3D is drawn with sub-pixel positions, perspective-correct textures and a real depth
-  buffer, so it doesn't wobble, the textures don't warp, and nothing like PGXP is needed. The textures are the original
-  ones, not filtered.
-- HDR that adjusts to your screen by itself.
-- The flashlight is lit per pixel, and there are baked contact shadows where things meet the floor and the walls.
+- Supports native resolution. The 3D is drawn with sub-pixel positions and a real depth buffer, so it doesn't wobble.
+- HDR that adjusts to your Mac's screen by itself.
+- The flashlight is lit per pixel, in two ways to choose from (Soft edges and Real lamp), and there are baked contact
+  shadows where things meet the floor and the walls.
 - Full colour without banding, with a fine grain of the original dither kept on top (Jitter in the settings).
 - Effects like fire, flares, lightning and smoke are still dithered the original way, only finer (Original Fine in
   the settings). In plain full colour they didn't look right, and the dither gives them more depth and texture.
 - The paper maps are redrawn so you can read the street and room names.
-- PS5 controller support: vibration, trigger resistance on the guns, and sounds from the controller's own speaker
-  (when it's connected with its cable).
-- Loading is instant, and about twenty of the original's bugs are fixed.
-- Almost every addition to the look, and every one on the controller, can be switched off in the menus. Setting Look
-  to Original draws the same 3D the PlayStation's way: the original resolution, snapped vertices, warped textures, and
-  the 15-bit colour with the dither. HDR, Black Level and Clear Maps have their own rows and are switched off
-  separately. It gets close, but it isn't pixel for pixel the PS1: it's the PlayStation's rules on a modern engine, and
-  it still sorts with the depth buffer.
+- PlayStation 5 controller support: haptic feedback in the grips, trigger resistance on the guns, and sounds from the
+  controller's own speaker (when it's connected with its cable).
+- Instant loading, and about twenty of the original game's bugs fixed.
+- Almost everything added to the look, and everything on the controller, can be switched off in the menus. Look:
+  Original draws the 3D the PlayStation's way. HDR, Black Level and Clear Maps have their own rows. It gets close, but
+  it isn't pixel for pixel the PS1.
+- Proper widescreen support for a 4:3 game, without stretching, zooming in, or weird side textures where the drawings
+  don't support it.
+- Doubled draw distance, so the original pop-in doesn't disturb you at a higher resolution.
+- The original sound, the way the PlayStation 1 sounded, or Clear, the native, more cleaned-up version.
 
 ## The story
 
