@@ -1,3 +1,4 @@
 # The two guide pages carry their pictures inside them, so they are large.
 # They are documentation, not the game's code: keep them out of the language bar.
+# (They go into the download's disk image and onto each Release.)
 tools/image/pages/*.html linguist-documentation
