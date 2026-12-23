@@ -27,8 +27,8 @@ You'll need a Mac with Apple Silicon and macOS 14 or later, plus your own copy o
 SLUS-00707, version 1.1, as a Redump image (the `.bin` and the `.cue`). The game isn't included in the app.
 
 The download also holds a second guide, What is new in the Remaster, which goes through every addition, with pictures.
-Both guides are web pages: open them in your browser. From 1.4 on, every version's download stays on
-the [Releases page](https://github.com/majbal87/silent-hill-rust-remaster/releases).
+Both guides are web pages: open them in your browser. The app of an older version is replaced by the latest one; the
+older versions' source stays on the [Releases page](https://github.com/majbal87/silent-hill-rust-remaster/releases).
 
 ## Watch it
 
@@ -193,8 +193,8 @@ log says so. Versions 1.4 and 1.5 carry the same two; 1.5.1 has its own drawing 
 
 ## Versions
 
-From 1.4 on, every version gets a Release with its `.dmg`, and a tag on the source it was built from. Versions 1.0 to
-1.3 weren't published here.
+From 1.4 on, every version has a Release and a tag on the source it was built from. The app of an older version is
+replaced by the latest one. Versions 1.0 to 1.3 weren't published here.
 
 - **1.5.1** (Dec 23, 2026): 1.5 with fixes: things that were hidden by the wall or floor they lie on can be seen again, the big
   fights are lighter on the processor, and five more bugs of the original are fixed. Jitter is now called Neo Dither. The
