@@ -39,6 +39,9 @@ const STRAND: u8 = 5;
 const STRAND_END: u8 = 6;
 const GLOB: u8 = 7;
 
+/// The strands' names in the drawing: from here on, past any the slots give (`Slots::drawn_as`).
+const STRANDS_NAMED: u64 = 1 << 40;
+
 /// A glob or splat: its place (4096ths of a metre), whether it has landed, its fall speed while flying or its age once landed
 /// (4.12), its speed along its heading, its heading, its size (16 to 47), its picture's cell and mirroring (0 to 15).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,9 +57,11 @@ pub struct Glob {
     pub look: u8,
 }
 
-/// A strand's first end (256ths of a metre): its picture row, its shade and its other end's slot.
+/// A strand's first end (256ths of a metre): which of the game's strands it is (`strand`), its picture row, its shade and its other end's
+/// slot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Strand {
+    pub which: u8,
     pub at: [i32; 3],
     pub row: u8,
     pub shade: u8,
@@ -72,9 +77,10 @@ pub struct Slime {
     pub strands_step: u32,
 }
 
-/// A strand as drawn: both ends (256ths of a metre), its picture row and its shade.
+/// A strand as drawn: which of the game's strands it is, both ends (256ths of a metre), its picture row and its shade.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StrandLook {
+    pub which: u8,
     pub a: [i32; 3],
     pub b: [i32; 3],
     pub row: u8,
@@ -122,11 +128,12 @@ pub fn shed(w: &mut World, [x, y, z]: [i32; 3], speed: i32, heading: i32) {
     w.effects.slots.list[slot] = Slot::Glob(glob);
 }
 
-/// A strand for this frame from `a` to `b` (256ths of a metre): picture row `row`, shade `shade` (slime.rs:343-365).
-pub fn strand(w: &mut World, row: i32, shade: i32, a: [i32; 3], b: [i32; 3]) {
+/// A strand for this frame from `a` to `b` (256ths of a metre): picture row `row`, shade `shade` (slime.rs:343-365). `which` is its place in
+/// the game's list of strands: its name for the drawing (`hand_over_strands`), the same every step whatever slots it takes.
+pub fn strand(w: &mut World, which: usize, row: i32, shade: i32, [a, b]: [[i32; 3]; 2]) {
     let first = w.effects.slots.take(Slot::Strand(Strand::default()));
     let second = w.effects.slots.take(Slot::StrandEnd(b));
-    w.effects.slots.list[first] = Slot::Strand(Strand { at: a, row: row as u8, shade: shade as u8, other: second });
+    w.effects.slots.list[first] = Slot::Strand(Strand { which: which as u8, at: a, row: row as u8, shade: shade as u8, other: second });
 }
 
 /// Glob `i` this step (slime.rs:170-195, 245-256, 329-336): flying, on along its heading, slowing by half a metre a second, falling faster
@@ -177,7 +184,7 @@ pub fn step_strand(w: &mut World, i: usize) {
         slime.strands_step = w.clock.ticks;
     }
     if let Some(b) = b {
-        slime.strands.push(StrandLook { a: strand.at, b, row: strand.row, shade: strand.shade });
+        slime.strands.push(StrandLook { which: strand.which, a: strand.at, b, row: strand.row, shade: strand.shade });
     }
 }
 
@@ -210,7 +217,7 @@ pub fn hand_over_glob(w: &World, f: &Frame, i: usize, g: &Glob, scene: &mut scen
     let (width, height) = (metres_from_256ths(8), metres_from_256ths(2 * tilt));
     let places = [[0.0, 0.0], [31.0, 0.0], [0.0, 31.0], [31.0, 31.0]];
     let shape = Shape::Sprite { place: place_from_4096ths([g.x, g.y, g.z]), size: [width, height], places, from_corner: false };
-    let mut it = item(Id::of(ids::SLIME, i as u64), shape, SLIME, [shade; 3], Blend::AddQuarter);
+    let mut it = item(Id::of(ids::SLIME, w.effects.slots.drawn_as(i)), shape, SLIME, [shade; 3], Blend::AddQuarter);
     it.nearer = metres_from_256ths(8);
     scene.hand_item(it);
 }
@@ -239,19 +246,22 @@ fn hand_over_splat(w: &World, f: &Frame, i: usize, g: &Glob, scene: &mut scene::
     ];
     let (u, v) = (left << 5, (age / 2456).min(7) << 5);
     let places = parts.map(|[du, dv]| [(u + du) as f32, (v + dv) as f32]);
-    let mut it = item(Id::of(ids::SLIME, i as u64), Shape::Decal { corners, places }, SLIME, [shade; 3], Blend::AddQuarter);
+    let mut it = item(Id::of(ids::SLIME, w.effects.slots.drawn_as(i)), Shape::Decal { corners, places }, SLIME, [shade; 3], Blend::AddQuarter);
     it.nearer = metres_from_256ths(16);
     scene.hand_item(it);
 }
 
 /// The strands made this step: a ribbon from one end to the other, wider the closer the ends are (24 at most, at least a pixel wide on the
-/// screen), its picture row by the strand, its shade by the light at its middle.
+/// screen), its picture row by the strand, its shade by the light at its middle. Each keeps its own name from step to step (`StrandLook::which`),
+/// for the picture's blend between two steps. Not its place among the strands made: they are made in their slots' order, the slots are taken
+/// anew each step on from the last taken, and where the taking comes round to the list's start the order turns, so a strand was blended with
+/// another one's ends and slid across the mouth.
 pub fn hand_over_strands(w: &World, f: &Frame, scene: &mut scene::Frame) {
     let slime = &w.effects.slime;
     if slime.strands_step != w.clock.ticks {
         return;
     }
-    for (i, s) in slime.strands.iter().enumerate() {
+    for s in &slime.strands {
         let (ax, az) = ((s.a[0].wrapping_sub(s.b[0])) >> 6, (s.a[2].wrapping_sub(s.b[2])) >> 6);
         let apart = (maths::sqrt(ax.wrapping_mul(ax).wrapping_add(az.wrapping_mul(az)) as u32) as i32) << 6;
         let half = mul_q12(4096 - apart, 24);
@@ -265,7 +275,7 @@ pub fn hand_over_strands(w: &World, f: &Frame, scene: &mut scene::Frame) {
         let v = s.row as f32 * 12.0;
         let places = [[0.0, v], [0.0, v + 11.0], [127.0, v], [127.0, v + 11.0]];
         let shape = Shape::Streak { from: scene::place_from_256ths(s.a), to: scene::place_from_256ths(s.b), width: metres_from_256ths(half * 2), places, colours: [[128; 3]; 2] };
-        scene.hand_item(item(Id::of(ids::SLIME, (1 << 16) + i as u64), shape, STRANDS, [shade; 3], Blend::AddQuarter));
+        scene.hand_item(item(Id::of(ids::SLIME, STRANDS_NAMED + s.which as u64), shape, STRANDS, [shade; 3], Blend::AddQuarter));
     }
 }
 
@@ -313,10 +323,35 @@ mod tests {
     #[test]
     fn a_strand_frees_both_slots() {
         let mut w = world();
-        strand(&mut w, 2, 196, [1, 2, 3], [4, 5, 6]);
+        strand(&mut w, 0, 2, 196, [[1, 2, 3], [4, 5, 6]]);
         assert_eq!(w.effects.slots.list[1], Slot::StrandEnd([4, 5, 6]));
         step_strand(&mut w, 0);
         assert_eq!((w.effects.slots.list[0], w.effects.slots.list[1]), (Slot::Free, Slot::Free));
+    }
+
+    /// Six strands made each step keep their own names, wherever their slots come round to the list's start (14 slots, 12 taken a step):
+    /// the strand of each name has the same ends in every step.
+    #[test]
+    fn each_strand_keeps_its_name() {
+        let mut w = world();
+        w.effects.reset_to(14, 0);
+        let places = |n: i32| [[n * 256, 0, 0], [n * 256, 512, 0]];
+        for tick in 1..=7 {
+            w.clock.ticks = tick;
+            for n in 0..6 {
+                strand(&mut w, n as usize, 2, 196, places(n));
+            }
+            let f = slots::begin(&mut w);
+            slots::step_on(&mut w, &f, &mut level(0));
+            let mut frame = scene::Frame::default();
+            slots::hand_over(&w, &mut frame);
+            assert_eq!(frame.items.len(), 6, "step {tick}");
+            for n in 0..6 {
+                let id = Id::of(ids::SLIME, STRANDS_NAMED + n as u64);
+                let Some(Shape::Streak { from, to, .. }) = frame.items.iter().find(|i| i.id == id).map(|i| i.shape) else { panic!("strand {n}") };
+                assert_eq!([from, to], places(n).map(scene::place_from_256ths), "strand {n} in step {tick}");
+            }
+        }
     }
 
     /// A strand's look outlives its slots until the step's hand-over; a splat spreads and fades through its life.
@@ -324,7 +359,7 @@ mod tests {
     fn the_strand_and_the_splat_hand_over() {
         let mut w = world();
         w.clock.ticks = 7;
-        strand(&mut w, 2, 196, [0, 0, 0], [256, 0, 0]);
+        strand(&mut w, 0, 2, 196, [[0, 0, 0], [256, 0, 0]]);
         step_strand(&mut w, 0);
         let f = slots::begin(&mut w);
         let mut frame = scene::Frame::default();

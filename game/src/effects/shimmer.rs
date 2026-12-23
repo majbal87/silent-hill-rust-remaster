@@ -115,7 +115,7 @@ pub fn hand_over(w: &World, i: usize, e: &Shimmer, scene: &mut scene::Frame) {
         let (l, r) = (CELL_U as f32, (CELL_U + CELL - 1) as f32);
         let places = [[l, v], [r, v], [l, v + 31.0], [r, v + 31.0]];
         let shade = maths::mul_fixed(4096 - e.brightness as i32, 32).clamp(0, 16) as u8;
-        let mut it = item(Id::of(super::ids::SHIMMER, i as u64), Shape::Decal { corners, places }, SHIMMER_GLINT, [shade; 3], Blend::SubtractHeld);
+        let mut it = item(Id::of(super::ids::SHIMMER, w.effects.slots.drawn_as(i)), Shape::Decal { corners, places }, SHIMMER_GLINT, [shade; 3], Blend::SubtractHeld);
         it.nearer = farther;
         scene.hand_item(it);
         return;
@@ -129,7 +129,7 @@ pub fn hand_over(w: &World, i: usize, e: &Shimmer, scene: &mut scene::Frame) {
             let corners = [corner(row, column), corner(row, column + 1), corner(row + 1, column), corner(row + 1, column + 1)];
             let (l, t) = ((CELL_U + 8 * column) as f32, v + (8 * row) as f32);
             let places = [[l, t], [l + 7.0, t], [l, t + 7.0], [l + 7.0, t + 7.0]];
-            let id = Id::of(super::ids::SHIMMER, ((i as u64) << 8) | (1 << 7) | (row * 4 + column) as u64);
+            let id = Id::of(super::ids::SHIMMER, (w.effects.slots.drawn_as(i) << 8) | (1 << 7) | (row * 4 + column) as u64);
             let mut it = item(id, Shape::Decal { corners, places }, SHIMMER_WATER, [PATCH_RED, 0, 0], Blend::Add);
             it.nearer = farther;
             it.light = Some("sewer-key");

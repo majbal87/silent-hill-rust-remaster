@@ -353,7 +353,7 @@ pub fn hand_over_stream(w: &World, i: usize, s: &Stream, scene: &mut scene::Fram
         let from_head = blob + st.blobs - count;
         let half = div(st.head_size.wrapping_mul(st.blobs - from_head).wrapping_add(st.tail_size.wrapping_mul(from_head)), st.blobs);
         let shade = blob_shade(w, &st, count, drawn.life, drawn.strength, blob, place);
-        blob_items(scene, super::ids::ACID, i as u64 * 32 + blob as u64, place, half, blob, shade >> 2, shade, 32.0 / 256.0);
+        blob_items(scene, super::ids::ACID, w.effects.slots.drawn_as(i) * 32 + blob as u64, place, half, blob, shade >> 2, shade, 32.0 / 256.0);
     }
 }
 
@@ -370,7 +370,7 @@ pub fn hand_over_drop(w: &World, i: usize, d: &Drop, scene: &mut scene::Frame) {
     let lit = w.light.shade_at(d.x, d.y, d.z) as i32;
     let shade = shade.wrapping_mul(lit) >> 8;
     let nearer = if d.on_harry { 0x80 as f32 / 256.0 } else { 0x10 as f32 / 256.0 };
-    blob_items(scene, super::ids::ACID, i as u64 * 32 + 31, [d.x, d.y, d.z], grown, (brightness ^ 3) & 3, shade >> 1, shade, nearer);
+    blob_items(scene, super::ids::ACID, w.effects.slots.drawn_as(i) * 32 + 31, [d.x, d.y, d.z], grown, (brightness ^ 3) & 3, shade >> 1, shade, nearer);
 }
 
 /// What the acid decides this step, by name: its streams and drops.

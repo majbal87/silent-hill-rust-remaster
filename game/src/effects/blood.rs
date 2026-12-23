@@ -194,19 +194,26 @@ impl Blood {
         self.pools.resize(pools, -1);
     }
 
+    /// Every holder free, as the drops and falling pools they were held for are freed with their slots. (The original
+    /// frees the slots alone, so a holder of blood still in the air stayed taken for good; after 24 of them no blood
+    /// followed who bleeds.)
+    pub fn free_holders(&mut self) {
+        self.holders.iter_mut().for_each(|h| h.flags = 0);
+    }
 }
 
 /// On entering a map: every effect slot freed and the slots made as many as the running map's record names, every
-/// pool none, the next slot the first (effects.rs:402-412).
+/// pool none, every holder free, the next slot the first (effects.rs:402-412).
 pub fn reset(w: &mut World) {
     let (slots, pools) = w.data.maps.map(&w.map.name).map_or((0, 0), |m| (m.effect_slots as usize, m.pool_slots as usize));
     w.effects.reset_to(slots, pools);
 }
 
-/// On entering a room: the blood's and the gunfire's slots freed, every pool none (effects.rs:423-439).
+/// On entering a room: the blood's and the gunfire's slots freed, every pool none (effects.rs:423-439), every holder free.
 pub fn clear(w: &mut World) {
     w.effects.slots.clear();
     w.effects.blood.pools.iter_mut().for_each(|p| *p = -1);
+    w.effects.blood.free_holders();
     w.effects.map_fx.systems = 0;
 }
 
@@ -747,9 +754,9 @@ fn look(w: &World, i: usize) -> Option<i32> {
     w.effects.blood.looks.get(i).copied().flatten()
 }
 
-/// Pass `pass` of slot `slot`: its id, stable from step to step.
-fn pass_id(slot: usize, pass: u64) -> Id {
-    Id::of(super::ids::BLOOD, slot as u64 * 4 + pass)
+/// Pass `pass` of slot `slot`'s blood: its id, stable from step to step.
+fn pass_id(w: &World, slot: usize, pass: u64) -> Id {
+    Id::of(super::ids::BLOOD, w.effects.slots.drawn_as(slot) * 4 + pass)
 }
 
 /// A pool lies where it is, on the ground: the game never draws a pool nearer than it is (blood.rs `draw_pool`: at its
@@ -810,7 +817,7 @@ pub fn hand_over_drop(w: &World, f: &Frame, i: usize, d: &Drop, scene: &mut scen
     }
     let shape = Shape::Sprite { place: place_from_4096ths([d.x, d.y, d.z]), size: [side, side], places, from_corner: false };
     let colours = pictures3d::blood(d.palette);
-    let id = |k| pass_id(i, k);
+    let id = |k| pass_id(w, i, k);
     // Drawn nearer than its depth by its own bias (256ths of a metre): 1/8 m, the Floatstinger's 3/8 m, the single drop's
     // 33/256 m (blood.rs:371, :407).
     let nearer = metres_from_256ths(d.bias);
@@ -861,7 +868,7 @@ pub fn hand_over_pool(w: &World, f: &Frame, i: usize, p: &Pool, scene: &mut scen
     };
     let shape = Shape::Decal { corners: corners.map(place_from_4096ths), places };
     let colours = pictures3d::blood(p.palette);
-    let id = |k| pass_id(i, k);
+    let id = |k| pass_id(w, i, k);
     if f.light {
         let light = &w.light;
         let (fogged, lit) = light.fog.colours(shade as u8, depth * 16, light.tint);
@@ -1026,7 +1033,7 @@ pub fn hand_over_spreading(w: &World, f: &Frame, i: usize, p: &Spreading, scene:
     };
     let shape = Shape::Decal { corners: corners.map(place_from_4096ths), places };
     let colours = pictures3d::blood(p.palette);
-    let id = |k| pass_id(i, k);
+    let id = |k| pass_id(w, i, k);
     let order = Some(-if p.owner != NO_OWNER { UNDER_A_BODY_BEHIND } else { PUT_BEHIND });
     let mut pass = |k: u64, name: Option<&str>, blend: Blend, colour: [u8; 3]| {
         pass_ordered(w, scene, id(k), name, blend, Mark::Raise, shape, ON_THE_GROUND, order, colour);
@@ -1387,6 +1394,22 @@ mod tests {
         assert_eq!(f.moved[0][0], -170);
     }
 
+    /// Blood still in the air as a room or a map is entered gives its holder back with its slots: however many times that
+    /// happens, blood spilled after it follows who bleeds.
+    #[test]
+    fn blood_cut_off_by_a_room_gives_its_holder_back() {
+        for enter in [clear as fn(&mut World), |w: &mut World| w.effects.reset_to(200, 150)] {
+            let mut w = world();
+            for _ in 0..=HOLDERS {
+                spill_on(&mut w, Who::Harry, [0, 4096, 0], 4, 1, &mut level);
+                assert_eq!(w.effects.blood.holders[0].flags, 3, "drops and falling pools in the air");
+                assert!(drops(&w).iter().all(|d| d.holder == Some(0)));
+                enter(&mut w);
+                assert!(w.effects.blood.holders.iter().all(|h| h.flags == 0), "no blood left to hold for");
+            }
+        }
+    }
+
     /// Clear frees the blood's and the short effects' slots and every pool; reset frees every slot, makes the slots as
     /// many as the map's record names and every pool none.
     #[test]
@@ -1670,7 +1693,7 @@ mod tests {
         let f = begin(&mut w);
         step_on(&mut w, &f, &mut level);
         let first = ids(&w);
-        let want: Vec<Id> = (0..4).map(|k| pass_id(i, k)).chain((0..3).map(|k| pass_id(j, k))).collect();
+        let want: Vec<Id> = (0..4).map(|k| pass_id(&w, i, k)).chain((0..3).map(|k| pass_id(&w, j, k))).collect();
         assert_eq!(first, want);
         let f = begin(&mut w);
         step_on(&mut w, &f, &mut level);
@@ -1758,15 +1781,21 @@ mod tests {
     }
 
     /// The hand-over half of the trace: each step's items (ids, shapes, pictures, colours, blends, marks) into one
-    /// fingerprint, and how many there were.
+    /// fingerprint, and how many there were. (Each id by its slot's number, as when the fingerprint was taken: since then an
+    /// effect has a name of its own, `Slots::drawn_as`, no two in a step alike.)
     #[test]
     fn a_long_trace_handed_over() {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hasher = DefaultHasher::new();
         let mut count = 0usize;
         trace(|w, _| {
-            let items = items(w);
+            let mut items = items(w);
             count += items.len();
+            let slot_of: std::collections::HashMap<Id, Id> =
+                (0..w.effects.slots.list.len()).flat_map(|i| (0..4).map(move |k| (pass_id(w, i, k), Id::of(crate::effects::ids::BLOOD, i as u64 * 4 + k)))).collect();
+            for it in &mut items {
+                it.id = slot_of[&it.id];
+            }
             format!("{items:?}").hash(&mut hasher);
         });
         assert_eq!((count, hasher.finish()), HANDED_TRACE);

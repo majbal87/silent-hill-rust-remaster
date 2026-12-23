@@ -47,6 +47,9 @@ pub struct WorldObject {
     pub heading: i32,
     pub roll: i32,
     pub which: Which,
+    /// The least of the game's columns a picture shows it in, for one drawn in a wide picture's sides alone
+    /// (`for_sides`); 0: in every picture.
+    pub columns: i32,
 }
 
 /// Which object an added one is, so the same object keeps its id from step to step whatever else the map's code draws
@@ -121,6 +124,19 @@ pub fn add_one_of(w: &mut World, model: usize, number: usize, position: [i32; 3]
     add(w, model, Some(number as u16), std::panic::Location::caller(), position, angles);
 }
 
+/// How many objects the frame has so far: those added from here on are `for_sides`'s.
+pub fn added(w: &World) -> usize {
+    w.map.objects.frame.len()
+}
+
+/// The objects added since there were `from` of them (`added`) are off the game's own screen: drawn in a picture at least
+/// `columns` of the game's columns wide alone (`maps::columns_seen_in`; engine::scene `Frame::sides`).
+pub fn for_sides(w: &mut World, from: usize, columns: i32) {
+    if columns > engine::picture::GAME_COLUMNS as i32 {
+        w.map.objects.frame.iter_mut().skip(from).for_each(|o| o.columns = o.columns.max(columns));
+    }
+}
+
 fn add(w: &mut World, model: usize, number: Option<u16>, at: &'static std::panic::Location<'static>, position: [i32; 3], angles: [i16; 3]) {
     let Some(m) = w.map.objects.models.get(model) else { return };
     if m.location == Location::NotFound {
@@ -164,6 +180,7 @@ fn add(w: &mut World, model: usize, number: Option<u16>, at: &'static std::panic
         heading: bits(heading, 12),
         roll: bits(roll, 10),
         which: Which { call, number },
+        columns: 0,
     });
 }
 
@@ -175,22 +192,37 @@ pub fn found_model(w: &World, model: usize) -> Option<&crate::records::models::M
     lib.models.models.get(m.model)
 }
 
-/// An object shown this step: its id, its mesh and its world system (rotation 4.12, place 1/256 metre).
+/// An object shown this step: its id, its mesh, its world system (rotation 4.12, place 1/256 metre) and whether it is one
+/// the drawing keeps seen (`kept_seen`), and the columns a picture shows it in (`WorldObject::columns`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShownObject {
     pub id: Id,
     pub mesh: MeshName,
     pub world: Transform,
+    pub kept_seen: bool,
+    pub columns: i32,
+}
+
+/// Whether an object of model `name` is one the drawing keeps seen, however dark the hollow it lies in (engine::scene
+/// `Look::kept_seen`; the one place that says which): a key lying out of doors. A key is told by its model, as the game
+/// names the ones it lays out (`KEY_NEAR`, `KEY_HIDE`), out of doors by the map's kind. Three lie so, in Old Silent Hill:
+/// the Key of Scarecrow in the open mailbox and the Key of Lion in the police car's open trunk, which the grounding all but
+/// hid (the owner, Dec 22, 2026: only these two change), and the Key of Woodman, on open ground, which keeps more by itself.
+fn kept_seen(w: &World, name: &str) -> bool {
+    name.starts_with("KEY_") && w.map.chunks.exterior()
 }
 
 /// The frame's objects shown, then the list emptied: each with its world system and its model's mesh, while its model
 /// is where it was found (`show`). The shown list is the step's, stamped with its tick.
 pub(super) fn draw_all(w: &mut World) {
     let objects = std::mem::take(&mut w.map.objects.frame);
-    w.map.objects.drawn.clone_from(&objects);
+    let columns = w.drawn_columns();
+    w.map.objects.drawn.clear();
+    w.map.objects.drawn.extend(objects.iter().filter(|o| o.columns <= columns));
     let mut shown = Vec::new();
     for object in objects {
         if let Some((mesh, world)) = show(w, object) {
+            let kept_seen = w.map.objects.models.get(object.model).is_some_and(|m| kept_seen(w, &m.name));
             // Its id: its model, the call that added it and its number there, else how many of that model's objects
             // the call added were shown before it this step.
             let key = (object.model, object.which);
@@ -199,7 +231,7 @@ pub(super) fn draw_all(w: &mut World) {
                 None => shown.iter().filter(|(k, _)| *k == key).count(),
             };
             let id = meshes::object_id(object.model, object.which.call as usize, number);
-            shown.push((key, ShownObject { id, mesh, world }));
+            shown.push((key, ShownObject { id, mesh, world, kept_seen, columns: object.columns }));
         }
     }
     w.map.objects.shown = (Some(w.clock.ticks), shown.into_iter().map(|(_, o)| o).collect());
@@ -250,8 +282,11 @@ pub(super) fn hand_over(w: &World, scene: &mut engine::scene::Frame) {
             id: o.id,
             mesh: o.mesh.clone(),
             world: engine::scene::Transform::from_256ths(o.world.rotation, o.world.translation),
-            look: engine::scene::Look::default(),
+            look: engine::scene::Look { kept_seen: o.kept_seen, ..Default::default() },
             cut: false,
         });
+        if o.columns > 0 {
+            scene.for_sides(o.columns);
+        }
     }
 }

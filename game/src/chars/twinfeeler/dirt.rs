@@ -27,7 +27,7 @@ use crate::World;
 use crate::chars::enemy::q12;
 use crate::effects::ids;
 use crate::effects::map_fx::{item, untextured};
-use crate::environment::{WorldLight, projection_scale};
+use crate::environment::{RETURNED_PARTS, WorldLight, projection_scale};
 use crate::maths::{self, Matrix, Order, Transform};
 use crate::records::pictures3d::{DIRT_ADD, DIRT_RUBBLE, DIRT_SUBTRACT};
 
@@ -72,6 +72,9 @@ pub struct Cloud {
     /// Drawn this step, and its corners' table indices (two a quad, upper and lower).
     pub shown: bool,
     pub corners: [u8; CORNERS],
+    /// Its name in the drawing, given as it starts (`Dirt::started`): a leg's next cloud starts in the step after its last
+    /// one was drawn, in the same place of the list, and is not that one.
+    pub drawn_as: u64,
 }
 
 impl Default for Cloud {
@@ -88,6 +91,7 @@ impl Default for Cloud {
             wait: 0,
             shown: false,
             corners: [0; CORNERS],
+            drawn_as: 0,
         }
     }
 }
@@ -129,6 +133,8 @@ pub struct Dirt {
     pub cracks: [Broken; CRACKS],
     pub rubble: [Broken; RUBBLES],
     pub slots: [Slot; SLOTS],
+    /// The clouds started so far.
+    pub started: u64,
     /// The step it last ran (its hand-over only on that step).
     pub shown: Option<u32>,
 }
@@ -429,6 +435,8 @@ pub(super) fn start_leg_cloud(w: &mut World, at: [i32; 3], leg: i32) {
         cloud.brightness = q12(1.0);
         cloud.heat = [0; HEAT_BYTES];
         cloud.place = place;
+        d.started += 1;
+        cloud.drawn_as = d.started;
     }
 }
 
@@ -445,6 +453,8 @@ fn start_cloud(w: &mut World, at: [i32; 3], drift: i32) -> Option<usize> {
             cloud.drift = drift;
             cloud.place = place;
             cloud.heat = [0; HEAT_BYTES];
+            d.started += 1;
+            cloud.drawn_as = d.started;
             return Some(i);
         }
     }
@@ -669,9 +679,9 @@ pub fn hand_over(w: &World, frame: &mut scene::Frame) {
     let origin = [d.origin[0] >> 4, d.origin[1] >> 4];
     let table = w.data.maps.map(&w.map.name).and_then(|m| m.kind_tables("twinfeeler")).and_then(|t| t.numbers.iter().find(|n| n.name == "cloud_colours"));
     if let Some(table) = table {
-        for (n, cloud) in d.clouds.iter().enumerate().filter(|(_, c)| c.shown) {
+        for cloud in d.clouds.iter().filter(|c| c.shown) {
             let at = [origin[0] + cloud.place[0] as i32, cloud.place[1] as i32, origin[1] + cloud.place[2] as i32];
-            cloud_quads(w, n, cloud, at, &table.values, frame);
+            cloud_quads(w, cloud, at, &table.values, frame);
         }
     }
     for (n, mark) in d.marks.iter().enumerate().filter(|(_, m)| m.timer > 0) {
@@ -717,19 +727,28 @@ const LIES_ON_THE_GROUND: f32 = 0.125;
 /// its depth.
 const LAID_BEHIND: f32 = 25.0 / 32.0;
 
+/// A cloud's cell across the view at the cloud's depth (256ths of a metre): the game makes it 8 by 12 times the
+/// distance over the depth its projection gives back, a quarter of the view depth (Version 1's twinfeeler/effects.rs
+/// `draw_cloud`). Its size in whole pixels, rounded up one, is the console's and not kept.
+const CELL_WIDE: i32 = 8 * RETURNED_PARTS;
+const CELL_HIGH: i32 = 12 * RETURNED_PARTS;
+
+/// The clouds' names in the drawing: from here on, past the marks', the cracks' and the rubble's.
+const CLOUDS_NAMED: u64 = 1 << 40;
+
 /// A cloud's quads: a grid facing the camera, each corner a colour of the cloud's table, the grid standing on `at`, centred on it.
-fn cloud_quads(w: &World, n: usize, cloud: &Cloud, at: [i32; 3], table: &[i32], frame: &mut scene::Frame) {
-    let camera = &w.view.camera_world.rotation;
-    let world = |x: i32, y: i32| {
-        let across = maths::rotate(camera, [x, y, 0]);
-        scene::place_from_256ths(std::array::from_fn(|k| at[k] + across[k]))
+/// The grid's two sides and its foot are the game's own black, so the light dies out there; its top is not, and where heat
+/// had risen to it the cloud ended on a straight lit edge, a box on the dark sand: here it dies out at the top too (the
+/// drawing alone; the corners' numbers and their random draws are the game's).
+fn cloud_quads(w: &World, cloud: &Cloud, at: [i32; 3], table: &[i32], frame: &mut scene::Frame) {
+    let (foot, across) = (scene::place_from_256ths(at), w.view.across());
+    let world = |x: i32, y: i32| -> [f32; 3] {
+        std::array::from_fn(|k| foot[k] + (across[k][0] * x as f32 + across[k][1] * y as f32) / 256.0)
     };
-    const WIDE: i32 = 8;
-    const HIGH: i32 = 12;
-    let (left, top) = (-((COLUMNS / 2) as i32) * WIDE, -(ROWS as i32) * HIGH);
+    let (left, top) = (-((COLUMNS / 2) as i32) * CELL_WIDE, -(ROWS as i32) * CELL_HIGH);
     for i in 1..=ROWS {
         let (mut tr, mut br) = (0u8, 0u8);
-        let y = (i as i32 - 1) * HIGH + top;
+        let y = (i as i32 - 1) * CELL_HIGH + top;
         for j in 1..=COLUMNS {
             let (tl, bl) = (tr, br);
             if j == COLUMNS {
@@ -739,14 +758,21 @@ fn cloud_quads(w: &World, n: usize, cloud: &Cloud, at: [i32; 3], table: &[i32], 
                 tr = cloud.corners[corner];
                 br = if i == ROWS { 0 } else { cloud.corners[corner + 1] };
             }
+            if i == 1 {
+                tr = 0;
+            }
             if tl == 0 && tr == 0 && bl == 0 && br == 0 {
                 continue;
             }
-            let x = (j as i32 - 1) * WIDE + left;
-            let corners = [world(x, y), world(x + WIDE, y), world(x, y + HIGH), world(x + WIDE, y + HIGH)];
+            let x = (j as i32 - 1) * CELL_WIDE + left;
+            let corners = [world(x, y), world(x + CELL_WIDE, y), world(x, y + CELL_HIGH), world(x + CELL_WIDE, y + CELL_HIGH)];
             let colours = [tl, tr, bl, br].map(|c| colour_of(table, c));
-            let id = Id::of(ids::DIRT, ((n * ROWS + i) * (COLUMNS + 1) + j) as u64);
-            frame.hand_item(untextured(id, corners, colours, Blend::Add));
+            let id = Id::of(ids::DIRT, CLOUDS_NAMED + (cloud.drawn_as << 8) + (i * (COLUMNS + 1) + j) as u64);
+            // By its place in the game's drawing order alone, each face of the world whole before or after it: a cloud sinks
+            // into the ground as it ages, and the game shows it over the ground it stands on, down to its foot. By each
+            // pixel's depth the ground cut its foot off, its brightest part, on a straight line. Dust to HDR: what it
+            // floats before is lifted as without it.
+            frame.hand_dust_in_order(untextured(id, corners, colours, Blend::Add));
         }
     }
 }
@@ -785,14 +811,101 @@ mod look_tests {
     fn a_cloud_draws_only_where_it_has_colour() {
         let w = World::default();
         let mut cloud = Cloud::default();
-        cloud.corners[0] = 200;
+        cloud.corners[2 * (COLUMNS - 1)] = 200;
         let table: Vec<i32> = (0..256).map(|i| i | i << 8 | i << 16).collect();
         let mut frame = scene::Frame::default();
-        cloud_quads(&w, 0, &cloud, [0; 3], &table, &mut frame);
+        cloud_quads(&w, &cloud, [0; 3], &table, &mut frame);
         assert_eq!(frame.items.len(), 2, "the two quads either side of the corner");
         let Shape::Shaded { colours, .. } = frame.items[0].shape else { panic!() };
         assert_eq!(colours[1], [200; 3]);
         assert!(frame.items[0].picture.as_str().is_empty(), "no picture: the bytes as they are");
+    }
+
+    /// A leg's next cloud, begun in its last one's place of the list, has a name of its own; while it lives it keeps it.
+    #[test]
+    fn a_legs_next_cloud_is_another() {
+        let mut w = World::default();
+        start_leg_cloud(&mut w, [0; 3], 2);
+        let first = w.chars.twinfeeler.dirt.clouds[2].drawn_as;
+        start_leg_cloud(&mut w, [q12(3.0), 0, 0], 2);
+        assert_eq!(w.chars.twinfeeler.dirt.clouds[2].drawn_as, first, "still the first: it has time left");
+        w.chars.twinfeeler.dirt.clouds[2].life = 0;
+        start_leg_cloud(&mut w, [q12(3.0), 0, 0], 2);
+        assert_ne!(w.chars.twinfeeler.dirt.clouds[2].drawn_as, first);
+    }
+
+    /// A cloud hot right up to its top dies out on all four sides, no edge lit: its top as its two sides and its foot.
+    #[test]
+    fn a_cloud_ends_on_no_lit_edge() {
+        let mut cloud = Cloud::default();
+        cloud.corners = [200; CORNERS];
+        let table: Vec<i32> = (0..256).map(|i| i | i << 8 | i << 16).collect();
+        let mut frame = scene::Frame::default();
+        cloud_quads(&World::default(), &cloud, [0; 3], &table, &mut frame);
+        let colours: Vec<[[u8; 3]; 4]> = frame.items.iter().map(|i| if let Shape::Shaded { colours, .. } = i.shape { colours } else { panic!() }).collect();
+        for (k, [tl, tr, bl, br]) in colours.iter().enumerate() {
+            let (row, column) = (k / COLUMNS, k % COLUMNS);
+            let dark = |edge: bool, a: &[u8; 3], b: &[u8; 3]| !edge || (*a == [0; 3] && *b == [0; 3]);
+            assert!(dark(row == 0, tl, tr) && dark(row == ROWS - 1, bl, br) && dark(column == 0, tl, bl) && dark(column == COLUMNS - 1, tr, br), "row {row} column {column}");
+            assert!(row == 0 || column == COLUMNS - 1 || *tr == [200; 3], "the rest as the game has it: row {row} column {column}");
+        }
+    }
+
+    /// Every quad of a cloud is drawn by its place in the game's order alone, at the cloud's own depth, so the ground a
+    /// cloud has sunk into does not cut its foot off.
+    #[test]
+    fn a_cloud_is_drawn_by_the_games_order() {
+        let table: Vec<i32> = (0..256).map(|i| i | i << 8 | i << 16).collect();
+        let mut cloud = Cloud::default();
+        cloud.corners = [200; CORNERS];
+        let mut frame = scene::Frame::default();
+        cloud_quads(&World::default(), &cloud, [0, 100, 1000], &table, &mut frame);
+        assert_eq!(frame.in_order, (0..COLUMNS * ROWS).collect::<Vec<_>>());
+        assert_eq!(frame.dust, frame.in_order, "and each is dust to HDR");
+        assert!(frame.items.iter().all(|i| i.nearer == 0.0 && i.ordered_at.is_none() && i.ordered_nearer.is_none()));
+    }
+
+    /// On the screen a cloud's cell is as big as the game makes it, 8 by 12 times the distance over the depth its
+    /// projection gives back (Version 1's twinfeeler/effects.rs `draw_cloud`), the grid 5 cells left of its place and
+    /// 9 above it, with a camera that looks down and to the side.
+    #[test]
+    fn a_clouds_cells_are_as_big_on_the_screen_as_the_games() {
+        // Looking down 30 degrees, turned 40, 2 m up.
+        let (down, turn) = ((30f64).to_radians(), (40f64).to_radians());
+        let (sp, cp, sy, cy) = (down.sin(), down.cos(), turn.sin(), turn.cos());
+        let camera = [[cy, -sy * sp, sy * cp], [0.0, cp, sp], [-sy, -cy * sp, cy * cp]];
+        let rotation = camera.map(|r| r.map(|v| (v * 4096.0).round() as i32));
+        let mut w = World::default();
+        w.view.set_camera(maths::Transform { rotation, translation: [100, -512, 50] });
+        let at = [1200, 0, 1000];
+        let mut cloud = Cloud::default();
+        cloud.corners = [200; CORNERS];
+        let table: Vec<i32> = (0..256).map(|i| i | i << 8 | i << 16).collect();
+        let mut frame = scene::Frame::default();
+        cloud_quads(&w, &cloud, at, &table, &mut frame);
+        assert_eq!(frame.items.len(), COLUMNS * ROWS);
+        // A place in the world, on the screen as the game's projection has it, unrounded: x, y and the view depth.
+        let m = w.view.world_to_view.rotation.map(|r| r.map(|v| v as f64 / 4096.0));
+        let from = w.view.camera_world.translation;
+        let seen = |p: [f32; 3]| {
+            let v: [f64; 3] = std::array::from_fn(|r| (0..3).map(|c| m[r][c] * (p[c] as f64 * 256.0 - from[c] as f64)).sum());
+            [v[0] * w.view.distance as f64 / v[2], v[1] * w.view.distance as f64 / v[2], v[2]]
+        };
+        let foot = seen(scene::place_from_256ths(at));
+        let returned = foot[2] / 4.0;
+        let (wide, high) = (w.view.distance as f64 * 8.0 / returned, w.view.distance as f64 * 12.0 / returned);
+        assert!(foot[2] > 1000.0, "a cloud some metres off: {foot:?}");
+        for (k, item) in frame.items.iter().enumerate() {
+            let (row, column) = ((k / COLUMNS) as f64, (k % COLUMNS) as f64);
+            let Shape::Shaded { corners, .. } = item.shape else { panic!() };
+            for (n, corner) in corners.into_iter().enumerate() {
+                let (right, below) = ((n % 2) as f64, (n / 2) as f64);
+                let place = [foot[0] + (column + right - 5.0) * wide, foot[1] + (row + below - 9.0) * high];
+                let [x, y, depth] = seen(corner);
+                assert!((x - place[0]).abs() < 0.05 && (y - place[1]).abs() < 0.05, "quad {k} corner {n}: {x} {y}, the game's {place:?}");
+                assert!((depth - foot[2]).abs() < 0.5, "at the cloud's depth");
+            }
+        }
     }
 
     /// A corner's index moves by -2 to 1 only while time runs and only when it is not 0.

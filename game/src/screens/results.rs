@@ -66,7 +66,7 @@ const LEAST_FRAMES: i32 = 1;
 const FADE_SPEED: i32 = 3 * 4096;
 
 /// The six items the screen can show, and where they stand: one above, two pairs at the sides, one below.
-const ITEMS: [u8; 6] = [226, 133, 130, 134, 88, 163];
+pub(crate) const ITEMS: [u8; 6] = [226, 133, 130, 134, 88, 163];
 const ITEM_PLACES: [[i32; 3]; 6] =
     [[0, -832, 5120], [-776, -384, 5120], [776, -384, 5120], [-776, 512, 5120], [776, 512, 5120], [0, 960, 5120]];
 /// Their tilt on x and z; how far they turn a step.

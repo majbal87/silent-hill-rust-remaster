@@ -632,8 +632,11 @@ mod tests {
     /// A Studio save that lands while the game's write is under way, between its read and its file taking the name,
     /// is never lost (the final build's finding 7): A, other keys: the Studio's save stays whole; B, the same key: the
     /// game's change made first never writes over the Studio's later save. The Studio's save 0.1 to 3.1 ms after the
-    /// game's change, 60 rounds each (Version 1.3 lost 66 of the 120 there). Then the game's later change wins over an
-    /// older Studio save of the same key, also one the game's copy had not taken in yet.
+    /// game's change, 60 rounds each (Version 1.3 lost 66 of the 120 there). A round of B is one only where the Studio's
+    /// save did begin after the game's change was made: a busy Mac can hold the game's thread back past it, and then the
+    /// game's change is the later one and wins, as the rule has it (it failed this test with nothing wrong, Dec 22). Then
+    /// the game's later change wins over an older Studio save of the same key, also one the game's copy had not taken in
+    /// yet.
     #[test]
     fn a_studio_save_during_the_games_write_is_kept() {
         let dir = folder("studio-race");
@@ -644,8 +647,12 @@ mod tests {
         game.write_aside();
         let mut lost = Vec::new();
         for case in ["A", "B"] {
-            for n in 0..60u64 {
-                let d = Duration::from_micros(100 + n * 50);
+            let mut rounds = 0;
+            for n in 0..2000u64 {
+                if rounds == 60 {
+                    break;
+                }
+                let d = Duration::from_micros(100 + n % 60 * 50);
                 let start = Instant::now() + Duration::from_millis(2);
                 let skey = if case == "A" { "studio.n" } else { "shared" };
                 let (s, g) = (format!("s{case}{n}"), format!("g{case}{n}"));
@@ -655,20 +662,28 @@ mod tests {
                         while Instant::now() < start + d {
                             std::hint::spin_loop();
                         }
+                        let begun = Instant::now();
                         studio_save(&path, skey, &s);
+                        begun
                     })
                 };
                 while Instant::now() < start {
                     std::hint::spin_loop();
                 }
                 game.keep_all(&[(if case == "A" { "game.n" } else { "shared" }, &g)]).unwrap();
-                studio.join().unwrap();
+                let changed = Instant::now();
+                let begun = studio.join().unwrap();
                 assert!(game.wait_written(Duration::from_secs(5)));
+                if case == "B" && begun < changed {
+                    continue;
+                }
+                rounds += 1;
                 let file = Settings::open(&path);
                 if file.get(skey) != Some(s.as_str()) {
                     lost.push(format!("{case}{n}: {:?}", file.get(skey)));
                 }
             }
+            assert_eq!(rounds, 60, "{case}: the Studio's save came after the game's change in too few rounds");
         }
         assert!(lost.is_empty(), "{} lost: {lost:?}", lost.len());
         // The game's later change of the same key wins over the Studio's older save, though its copy still holds the

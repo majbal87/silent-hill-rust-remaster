@@ -10,8 +10,8 @@ use engine::Services;
 use super::fight::{CENTRE_X, CENTRE_Z, MOTOR, fight_camera};
 use super::glow;
 use super::*;
-use crate::map::{add_object, add_one_of, set_model_name};
-use crate::maps::{box_in_picture, box_on_screen};
+use crate::map::{add_object, add_one_of, added, for_sides, set_model_name};
+use crate::maps::{box_on_screen, columns_seen_in};
 use crate::sound::requests;
 use crate::physics::FLAG_OBJECTS;
 
@@ -103,22 +103,30 @@ pub fn update_world_objects(w: &mut World, s: &mut Services<'_>) {
         }
         let [hx, _, hz] = w.harry.position;
         // The Ferris wheel turns, and takes the game's random numbers for its gondolas' swings, only while on the game's
-        // own screen (the game's rule: with Widescreen on the game must play as with it off); in the picture's sides
-        // alone it is drawn as it stands. The swing ride (its turn read by nothing else, no random number) turns while
-        // in the picture; with Widescreen off both tests are the game's, the swing ride only when the wheel does not run.
+        // own screen (the game's rule: with Widescreen on the game must play as with it off); in a wide picture's sides
+        // alone it is drawn as it stands (`for_sides`). The swing ride (its turn read by nothing else, no random number)
+        // turns while in the picture; with Widescreen off both tests are the game's, the swing ride only when the wheel
+        // does not run.
         let wheel_near = !flag(w, FLAG_452) && near(hx, q12(8.0), q12(20.0)) && near(hz, q12(-28.0), q12(22.0));
         if wheel_near && box_on_screen(&w.view, q12(7.0), q12(11.0), q12(-14.0), 0, q12(-36.0), q12(-20.0)) {
             run_ferris_wheel(w);
         } else {
-            if wheel_near && box_in_picture(w, q12(7.0), q12(11.0), q12(-14.0), 0, q12(-36.0), q12(-20.0)) {
+            if wheel_near && let Some(columns) = columns_seen_in(&w.view, q12(7.0), q12(11.0), q12(-14.0), 0, q12(-36.0), q12(-20.0)) {
+                let from = added(w);
                 draw_ferris_wheel(w);
+                for_sides(w, from, columns);
             }
             if !flag(w, ALESSA_SEEN)
                 && near(hx, q12(-16.0), q12(20.0))
                 && near(hz, q12(-64.0), q12(20.0))
-                && box_in_picture(w, q12(-22.0), q12(-9.0), q12(-8.0), 0, q12(-69.0), q12(-58.0))
+                && let Some(columns) = columns_seen_in(&w.view, q12(-22.0), q12(-9.0), q12(-8.0), 0, q12(-69.0), q12(-58.0))
             {
-                run_swing_ride(w);
+                if columns <= w.drawn_columns() {
+                    turn_swing_ride(w);
+                }
+                let from = added(w);
+                draw_swing_ride(w);
+                for_sides(w, from, columns);
             }
         }
         if flag(w, FLAUROS_LYING) {
@@ -200,10 +208,10 @@ fn run_merry_go_round(w: &mut World, s: &mut Services<'_>) {
     let horses = st(w).horses;
     for i in 0..10 {
         let (x, z) = (HORSE_X[i].wrapping_add(CENTRE_X), HORSE_Z[i].wrapping_add(CENTRE_Z));
-        // (Drawn while in the picture, its sides too with Widescreen; the ridden horse's height, a rule of Monster
-        // Cybil's, still only while on the game's screen.)
-        if box_in_picture(w, x - q12(1.0), x + q12(1.0), q12(-2.0), 0, z - q12(1.0), z + q12(1.0)) {
-            let on_screen = box_on_screen(&w.view, x - q12(1.0), x + q12(1.0), q12(-2.0), 0, z - q12(1.0), z + q12(1.0));
+        // (Drawn while in the picture, a wide one's sides too; the ridden horse's height, a rule of Monster Cybil's, still
+        // only while on the game's screen.)
+        if let Some(columns) = columns_seen_in(&w.view, x - q12(1.0), x + q12(1.0), q12(-2.0), 0, z - q12(1.0), z + q12(1.0)) {
+            let on_screen = columns <= w.view.screen.width as i32;
             let n = i as i32;
             let (bob, model) = if i < 6 {
                 (sin(turn * 4 + q12(1.0) * n / 3), 1)
@@ -211,7 +219,9 @@ fn run_merry_go_round(w: &mut World, s: &mut Services<'_>) {
                 (sin(turn * 4 + q12(1.0) * n / 2 + q12(0.5)), 0)
             };
             let y = (q12(-1.0) - bob) / 5;
+            let from = added(w);
             add_one_of(w, horses[model], i, [x, y, z], [0, HORSE_HEADINGS[i], 0]);
+            for_sides(w, from, columns);
             if on_screen && w.chars.list.first().is_some_and(|c| c.kind == MONSTER_CYBIL) && n == chars::monster_cybil::ridden_horse(w, 0) {
                 chars::monster_cybil::set_horse_height(w, 0, y);
             }
@@ -225,9 +235,11 @@ fn run_merry_go_round(w: &mut World, s: &mut Services<'_>) {
     let centre: Vector = [CENTRE_X, q12(1.0), CENTRE_Z];
     let hut_x = (sin(turn + deg(180.0) as i32).wrapping_mul(q12(8.0)) >> 12).wrapping_add(centre[0]);
     let hut_z = (cos(turn + deg(180.0) as i32).wrapping_mul(q12(8.0)) >> 12).wrapping_add(centre[2]);
-    if box_in_picture(w, hut_x - q12(4.5), hut_x + q12(4.5), q12(-2.0), 0, hut_z - q12(4.5), hut_z + q12(4.5)) {
+    if let Some(columns) = columns_seen_in(&w.view, hut_x - q12(4.5), hut_x + q12(4.5), q12(-2.0), 0, hut_z - q12(4.5), hut_z + q12(4.5)) {
+        let from = added(w);
         add_object(w, hut[0], centre, [0, turn as i16, 0]);
         add_object(w, hut[1], centre, [0, (turn as i16).wrapping_add(deg(11.25)), 0]);
+        for_sides(w, from, columns);
     }
 
     // The fence: eight corners 7.5 m out, each part drawn when the box over its two ends (0.2 m wider) is in sight.
@@ -242,8 +254,10 @@ fn run_merry_go_round(w: &mut World, s: &mut Services<'_>) {
     }
     for i in 0..8 {
         let (x0, x1, z0, z1) = (xs[i], xs[(i + 1) & 7], zs[i], zs[(i + 1) & 7]);
-        if box_in_picture(w, x0.min(x1) - q12(0.2), x0.max(x1) + q12(0.2), q12(-2.0), 0, z0.min(z1) - q12(0.2), z0.max(z1) + q12(0.2)) {
+        if let Some(columns) = columns_seen_in(&w.view, x0.min(x1) - q12(0.2), x0.max(x1) + q12(0.2), q12(-2.0), 0, z0.min(z1) - q12(0.2), z0.max(z1) + q12(0.2)) {
+            let from = added(w);
             add_one_of(w, if i != 0 { fence_post } else { hut[2] }, i, [centre[0], y, centre[2]], [0, heading, 0]);
+            for_sides(w, from, columns);
         }
         y = 0;
         heading = heading.wrapping_add(deg(45.0));
@@ -259,9 +273,11 @@ fn run_merry_go_round(w: &mut World, s: &mut Services<'_>) {
     }
     for i in 0..4 {
         let (x0, x1, z0, z1) = (xs[i], xs[(i + 1) & 3], zs[i], zs[(i + 1) & 3]);
-        if box_in_picture(w, x0.min(x1) - q12(0.4), x0.max(x1) + q12(0.4), q12(-2.0), 0, z0.min(z1) - q12(0.4), z0.max(z1) + q12(0.4)) {
+        if let Some(columns) = columns_seen_in(&w.view, x0.min(x1) - q12(0.4), x0.max(x1) + q12(0.4), q12(-2.0), 0, z0.min(z1) - q12(0.4), z0.max(z1) + q12(0.4)) {
+            let from = added(w);
             add_one_of(w, hub[0], i, [CENTRE_X, 0, CENTRE_Z], [0, heading, 0]);
             add_one_of(w, hub[1], i, [CENTRE_X, 0, CENTRE_Z], [0, heading, 0]);
+            for_sides(w, from, columns);
         }
         heading = heading.wrapping_add(deg(90.0));
     }
@@ -365,20 +381,27 @@ fn draw_ferris_wheel(w: &mut World) {
         // The fifth gondola has no swing of its own: it hangs still (the original read past the array here).
         let tilt = swings.get(i as usize).map_or(0, |swing| (swing >> 12) as i16);
         let [x, y, z] = gondola;
-        if box_in_picture(w, x - q12(1.0), x + q12(1.0), y + q12(-0.2), y + q12(2.0), z - q12(1.0), z + q12(1.0)) {
+        if let Some(columns) = columns_seen_in(&w.view, x - q12(1.0), x + q12(1.0), y + q12(-0.2), y + q12(2.0), z - q12(1.0), z + q12(1.0)) {
+            let from = added(w);
             add_one_of(w, gondolas[((steps as i32 + i) & 1) as usize], which, gondola, [tilt, 0, 0]);
+            for_sides(w, from, columns);
         }
         offset += q12(27.0);
     }
 }
 
-/// The swing ride at the park's end turning (99 degrees a second): 12 seats a twelfth of a turn apart on 4 m arms around
-/// (-16, -64), 1.5 m up, each arm rising and falling up to 12 degrees on its own phase.
-fn run_swing_ride(w: &mut World) {
+/// The swing ride at the park's end turning (99 degrees a second), its arms rising and falling.
+fn turn_swing_ride(w: &mut World) {
     let dt = w.clock.delta_time;
     let state = st(w);
     state.ride_sway = state.ride_sway.wrapping_add(maths::mul_fixed(dt, q12(0.197) + 1) as i16);
     state.ride_turn = state.ride_turn.wrapping_add(maths::mul_fixed(dt, q12(0.275)) as i16);
+}
+
+/// The swing ride drawn as it stands: 12 seats a twelfth of a turn apart on 4 m arms around (-16, -64), 1.5 m up, each
+/// arm up to 12 degrees up or down on its own phase (`turn_swing_ride` turns it first).
+fn draw_swing_ride(w: &mut World) {
+    let state = st(w);
     let (sway, ride_turn, wheel) = (state.ride_sway as i32, state.ride_turn as i32, state.wheel);
     let data = std::sync::Arc::clone(&w.data);
     let sin = |a: i32| maths::sin(&data, a);
@@ -432,4 +455,62 @@ fn update_loop(w: &mut World, s: &mut Services<'_>, sound: i32, at: Vector, loud
         0
     };
     requests::update_playing(w, s, sound as u16, balance as i8, level as u8, 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chars::testing::{data, world};
+    use crate::map::take_all_as_found;
+    use crate::maths::{Order, Transform};
+    use engine::picture::Widescreen;
+
+    /// The rides added in a step with the camera at `eye` turned by `heading`, on a 16:9 screen with Widescreen as told:
+    /// each one's model, place and turn in the order added, with the columns a picture shows it in; and what the step left
+    /// of the game's: the rides' turns, the random numbers.
+    fn rides(widescreen: Widescreen, wheel: bool, eye: Vector, heading: i16) -> (Vec<(usize, [i32; 3], i32, u32)>, Vec<i32>) {
+        let mut w = world(data());
+        w.map.name = NAME.into();
+        crate::chars::testing::with_services(std::path::Path::new("/nonexistent"), |s| {
+            init_world_objects(&mut w, s);
+            take_all_as_found(&mut w);
+            w.picture.widescreen = widescreen;
+            (w.screen_size, w.screen_lines) = ([1920, 1080], 1080);
+            let rotation = maths::rotation(&w.data, [0, i32::from(heading), 0], Order::ZxyInverse);
+            w.view.set_camera(Transform { rotation, translation: eye.map(|v| v >> 4) });
+            w.harry.position = eye;
+            if wheel {
+                update_world_objects(&mut w, s);
+            } else {
+                run_merry_go_round(&mut w, s);
+            }
+        });
+        let added = w.map.objects.frame.iter().map(|o| (o.model, [o.x, o.y, o.z], o.heading, o.columns as u32)).collect();
+        let state = st(&mut w);
+        let left = vec![state.wheel_turn as i32, state.swings[0], i32::from(state.ride_turn), i32::from(state.ride_sway), i32::from(state.turn)];
+        (added, left.into_iter().chain([w.random.next_15_bits()]).collect())
+    }
+
+    /// The rides in a wide picture's sides are added with Widescreen off too, told the columns a picture shows them in,
+    /// so the step kept for Show the game has them; the ones a picture of a width is told to show are the ones play adds
+    /// for it; and nothing the game reads moves with the row.
+    #[test]
+    fn the_rides_in_the_sides_are_added_whatever_the_row() {
+        let mut in_sides = 0;
+        let centre: Vector = [CENTRE_X, q12(-1.5), CENTRE_Z];
+        let by_the_wheel: Vector = [q12(-4.0), q12(-1.5), q12(-40.0)];
+        for heading in (0..4096).step_by(128) {
+            for (wheel, eye) in [(false, [centre[0] - q12(11.0), centre[1], centre[2] - q12(9.0)]), (true, by_the_wheel)] {
+                let (off, off_left) = rides(Widescreen::Off, wheel, eye, heading);
+                let (on, on_left) = rides(Widescreen::On, wheel, eye, heading);
+                let places = |all: &[(usize, [i32; 3], i32, u32)]| all.iter().map(|o| (o.0, o.1, o.3)).collect::<Vec<_>>();
+                if off_left[2..4] == on_left[2..4] {
+                    assert_eq!(places(&off), places(&on), "{heading} {wheel}");
+                }
+                assert_eq!((&off_left[..2], &off_left[4..]), (&on_left[..2], &on_left[4..]), "what the game reads: {heading} {wheel}");
+                in_sides += off.iter().filter(|o| (321..=427).contains(&o.3)).count();
+            }
+        }
+        assert!(in_sides > 20, "the way round meets the sides: {in_sides}");
+    }
 }

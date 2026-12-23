@@ -82,6 +82,24 @@ impl View {
         Seen { x: place(v[0]), y: place(v[1]), view: v }
     }
 
+    /// The world's ways across the view: the world move of one unit of the view's x and of its y (world to view turned
+    /// back, its aspect with it), row c the world axis c.
+    pub fn across(&self) -> [[f32; 2]; 3] {
+        let m = engine::scene::rotation_from_q12(self.world_to_view.rotation).map(|r| r.map(|v| v as f64));
+        let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        if det.abs() < 1e-12 {
+            return [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]];
+        }
+        // Entry (r, c) of the inverse: the cofactor of (c, r) over the determinant.
+        let inverse = |r: usize, c: usize| {
+            let (r1, r2) = ((c + 1) % 3, (c + 2) % 3);
+            let (c1, c2) = ((r + 1) % 3, (r + 2) % 3);
+            (m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]) / det
+        };
+        std::array::from_fn(|r| [inverse(r, 0) as f32, inverse(r, 1) as f32])
+    }
+
     /// The projection the drawing uses.
     pub fn projection(&self) -> Projection {
         Projection { distance: self.distance as f32, screen: [self.screen.width as f32, self.screen.height as f32] }
@@ -91,6 +109,16 @@ impl View {
 /// The depth the rules read: a view depth (256ths of a metre) held in 0..=65535.
 pub fn held_depth(vz: i32) -> i32 {
     maths::depth(vz)
+}
+
+/// How many parts of the view depth one part of the depth below is.
+pub const RETURNED_PARTS: i32 = 4;
+
+/// The depth the game's projection of a single point gives back to the rule that asks: a quarter of the held view
+/// depth, whole (Version 1's math/projection.rs `depth`), its drawing order's unit. A size the game makes of so many
+/// units times the distance over this depth is `RETURNED_PARTS` times as many 256ths of a metre in the world.
+pub fn returned_depth(vz: i32) -> i32 {
+    held_depth(vz) / RETURNED_PARTS
 }
 
 /// The projection's scale, distance / depth in 16.16, as the game's 3D maths chip works it out for a depth over half

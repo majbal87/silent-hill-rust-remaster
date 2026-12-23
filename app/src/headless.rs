@@ -115,7 +115,7 @@ pub fn run(o: &Options) -> Result<(), String> {
     let mut feel = o.feel_log.as_ref().map(|_| {
         let tuning = platform::controllers::RumbleTuning::from_settings(&settings).unwrap_or_default();
         // The app's own copy of the feel as he plays it when it carries one (inside.rs), never SH Studio's.
-        let carried = crate::inside::file("feel-playing.txt").and_then(|f| crate::live::read_feel(&f));
+        let carried = crate::inside::text("feel-playing.txt");
         (crate::feel::Steps::new(crate::feel::Feel::from_studio(carried.as_deref(), &settings)), Vec::new(), tuning)
     });
     let mut play = Play::new(&o.data, settings, saves, SoundOut::Offline(Vec::new()))?;
@@ -127,12 +127,12 @@ pub fn run(o: &Options) -> Result<(), String> {
         play.stand_in = Some(device);
         StandInRun { stand: Some(stand), ..run }
     });
-    play.wear_designs(&o.app_dir.as_ref().unwrap_or(&o.out).join("on-harry"));
+    play.wear_designs(&o.app_dir.as_ref().unwrap_or(&o.out).join("on-harry"), &o.data);
     play.x_note.on = o.x_note;
-    // Clear Maps' finer pictures when a run asks for them (SH_MAPS_FINISHED) or the app carries them (inside.rs), each
-    // read at once: a check run never reads SH Studio's.
-    if let Some(dir) = std::env::var_os("SH_MAPS_FINISHED").map(PathBuf::from).or_else(|| crate::inside::file("maps")) {
-        play.follow_clear_maps(dir, true);
+    // Read the same maps as the window, all at once for a repeatable replay: those kept in the app folder, else made here.
+    // Outside a bundle, the game's own.
+    if crate::inside::folder().is_some() {
+        play.follow_clear_maps(crate::clear_maps::Source::made(o.app_dir.as_ref().unwrap_or(&o.out), &o.data), true);
     }
     // A run asked for HDR is on a screen that can show it, so the Brightness screen has its HDR rows (as the window's).
     if o.hdr.is_some() {

@@ -378,10 +378,15 @@ fn smoke(w: &mut World, mode: u32) {
 
 /// The Flauros scene (the skip button ends it from step 4 to 62, the glow skipped): see Version 2's account. Harry holds up
 /// the Flauros; it glows along its track; it falls and opens over Alessa, its beam strikes her; Dahlia comes; the light
-/// gathers at Alessa; Harry is free with his weapon, the Flauros gone from his items.
+/// gathers at Alessa; Harry is free with his weapon, the Flauros gone from his items. Skipped, it ends as when seen whole:
+/// its hum and the falling Flauros's sound stopped, no light begun to gather over the fade out (the original's skip jumped
+/// past both stops, and began the light and its hum there).
 pub fn flauros_scene(w: &mut World, s: &mut Services<'_>) {
     if step(w) >= 4 && step(w) < 63 && skip_pressed(w) {
         glow::skip(w);
+        // The stops of steps 31 and 63, which the skip jumps past.
+        requests::stop(w, s, glow::GATHERING_SOUND);
+        requests::stop(w, s, FLAUROS_FALLS);
         crate::set_play_step(w, 65);
     }
     let s0 = step(w);
@@ -761,7 +766,9 @@ pub(super) fn flauros_rest(w: &mut World, s: &mut Services<'_>, s0: i32) {
             place_on_track(w, 1, BIG_FLAUROS_TRACK, time);
         }
     }
-    if step(w) >= 48 {
+    // The light gathers from Dahlia's coming on; over the fade out it goes on, but does not begin (the skip lands there,
+    // the track where it was).
+    if step(w) >= 48 && (step(w) < 63 || glow::gathers(w)) {
         glow::update_gathering(w, s, time);
     }
 }
@@ -1020,5 +1027,94 @@ mod tests {
         hand_over_light_above(&w, &mut scene);
         let second = &scene.lights[1];
         assert_eq!((second.direction, second.strength, second.place[1]), ([0.0, 1.0, 0.0], 1228.0 / 4096.0, (q12(-1.0) - q12(2.4)) as f32 / 4096.0));
+    }
+}
+
+#[cfg(test)]
+mod flauros_tests {
+    use engine::controller::Buttons;
+
+    use super::*;
+    use crate::chars::testing::{data, sine, with_services, world};
+    use crate::data::SoundEffect;
+    use crate::sound::notes::{Bank, Program, Tone};
+
+    /// The hum's program in the test's bank; every other sound is program 0's.
+    const HUM: u8 = 1;
+
+    /// The park in the Flauros scene at `step`, its track at `time`, the skip button free to press; a bank whose
+    /// program 1 is the hum's alone.
+    fn scene_at(step: i32, time: i32) -> World {
+        let mut d = data();
+        d.sine = sine();
+        d.pitches = (0..1536).map(|i| (4096.0 * 2f64.powf(i as f64 / 1536.0)) as u16).collect();
+        d.exp2_neg = vec![4096; 32];
+        d.sound_effects = vec![SoundEffect { tone: 0, bank: 1, program: 0, note: 60, volume_offset: 0 }; 400];
+        d.sound_effects[(glow::GATHERING_SOUND - 1280) as usize].program = HUM;
+        let mut w = world(d);
+        w.map.name = NAME.into();
+        w.clock.delta_time_raw = 136;
+        let tone = Tone { volume: 127, pan: 64, centre: 60, lowest: 0, highest: 127, sample: 1, ..Tone::default() };
+        let program = Program { volume: 127, pan: 64, tones: vec![tone] };
+        w.sound.voices.open_bank(1, Bank { volume: 127, pan: 64, programs: vec![program.clone(), program], sounds: Vec::new() });
+        w.sound.requests.effects_volume = 100;
+        w.sound.requests.option_effects = 127;
+        w.input.pads = vec![crate::input::Pad::default()];
+        w.options.controls[2] = Buttons::NORTH;
+        let state = st(&mut w);
+        state.glow = glow::Glow::start();
+        state.cutscene_time = time;
+        crate::set_play_state(&mut w, PlayState::EventCall);
+        crate::set_play_step(&mut w, step);
+        w
+    }
+
+    fn hum_plays(w: &World) -> bool {
+        w.sound.voices.voices.iter().any(|v| v.playing > 0 && v.program == HUM)
+    }
+
+    /// The scene to its end, the skip button pressed on its first frame; whether the hum played on any frame after that,
+    /// and whether it still plays when Harry is free.
+    fn skipped(w: &mut World, s: &mut Services<'_>) -> (bool, bool) {
+        w.input.pads[0].pressed = Buttons::NORTH;
+        let mut heard = false;
+        for _ in 0..600 {
+            flauros_scene(w, s);
+            crate::fade::update_fade(w, s);
+            w.input.pads[0].pressed = Buttons::NONE;
+            heard |= hum_plays(w);
+            if w.states.play_state == PlayState::Gameplay {
+                break;
+            }
+        }
+        assert!(flag(w, FLAUROS_SCENE_OVER), "the scene ended");
+        (heard, hum_plays(w))
+    }
+
+    /// Skipped before the light has begun to gather, the light does not begin over the fade out, nor its hum: at step 39
+    /// the first track stands past the gathering's time.
+    #[test]
+    fn a_skip_starts_no_hum() {
+        with_services(std::path::Path::new("/nonexistent"), |s| {
+            let mut w = scene_at(39, q12(440.0));
+            assert_eq!(skipped(&mut w, s), (false, false));
+        });
+    }
+
+    /// Skipped while the hum plays (the glow's, steps 25 to 30; the gathering light's, from step 56), it is stopped, as
+    /// the scene seen whole stops it.
+    #[test]
+    fn a_skip_stops_the_hum_that_plays() {
+        with_services(std::path::Path::new("/nonexistent"), |s| {
+            let mut w = scene_at(26, q12(240.0));
+            requests::play_at(&mut w, s, glow::GATHERING_SOUND, [0; 3], FULL_LOUDNESS, EVERYWHERE);
+            assert!(hum_plays(&w));
+            assert_eq!(skipped(&mut w, s), (false, false));
+
+            let mut w = scene_at(57, q12(100.5));
+            glow::update_gathering(&mut w, s, q12(100.5));
+            assert!(hum_plays(&w));
+            assert_eq!(skipped(&mut w, s), (false, false));
+        });
     }
 }

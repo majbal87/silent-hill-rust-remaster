@@ -317,7 +317,7 @@ pub fn hand_over_splash(w: &World, i: usize, d: &Splash, scene: &mut scene::Fram
     let middle = [d.x, (d.y as i32).wrapping_sub(shown.height << 3), d.z];
     let size = [metres_from_256ths(shown.half_width * 2), metres_from_256ths(shown.height)];
     let shape = Shape::Sprite { place: place_from_4096ths(middle), size, places, from_corner: false };
-    let it = item(Id::of(super::ids::WATER_SPLASH, i as u64), shape, WATER_DROPS, [shown.shade; 3], Blend::Add);
+    let it = item(Id::of(super::ids::WATER_SPLASH, w.effects.slots.drawn_as(i)), shape, WATER_DROPS, [shown.shade; 3], Blend::Add);
     scene.hand_item(Item { ordered_nearer: Some(-WATER_BEHIND), ..it });
 }
 
@@ -755,10 +755,10 @@ pub fn hand_over_sheets(w: &World, scene: &mut scene::Frame) {
 }
 
 /// Drop `i` handed over, as the step left it: its streak as a quad of the water's picture in the drops' colours, added.
-pub fn hand_over_drop(i: usize, d: &Drop, scene: &mut scene::Frame) {
+pub fn hand_over_drop(w: &World, i: usize, d: &Drop, scene: &mut scene::Frame) {
     let Some(shown) = d.shown else { return };
     let shape = Shape::Decal { corners: shown.corners.map(place_from_4096ths), places: shown.places.map(|p| [p[0] as f32, p[1] as f32]) };
-    let it = item(Id::of(super::ids::WATER_DROP, i as u64), shape, WATER_DROPS, [shown.shade; 3], Blend::Add);
+    let it = item(Id::of(super::ids::WATER_DROP, w.effects.slots.drawn_as(i)), shape, WATER_DROPS, [shown.shade; 3], Blend::Add);
     scene.hand_item(Item { ordered_nearer: Some(-WATER_BEHIND), ..it });
 }
 

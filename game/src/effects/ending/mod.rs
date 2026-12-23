@@ -9,14 +9,16 @@
 //! Its rules run in the game's step, once a frame from the place's hook (`update`), the cutscenes starting and stopping it.
 //! What the step makes (the grid's squares, the flash's quads, the sprites) is kept as scene items for the hand-over.
 //!
-//! The grid is the game's 2D heat map (41 x 25 cells of 8 pixels from the screen's centre), kept as a rule: the sparks,
+//! The grid is the game's 2D heat map (41 x 25 cells of 8 pixels from the screen's centre; with Widescreen as many more
+//! columns each side as span the picture, `super::side_cells`), kept as a rule: the sparks,
 //! projected, heat the cell they fall in; the heat spreads and cools each frame. It and the flash are drawn additively on
 //! the screen, each quad at its fixed place of the game's drawing order whatever its depth, so the 3D nearer than that is
 //! seen over it: the grid's first row 250 entries of the game's table past half the sparks' depth (the centre's depth as
 //! the game's projection gives it, a quarter of its view depth, 320 farther; at most entry 2036), each row after it 10
 //! entries nearer; the flash at entry 300. An entry is 8 256ths of a metre of view depth (Version 1's gfx/mesh.rs `entry`,
 //! the world's order shifted by 1). The quads are kept on the screen as the step draws them and laid on the camera's rays
-//! at the hand-over.
+//! at the hand-over, a grid's all at one depth (its first row's): its rows stand at their own places of the order, not in
+//! the world, so that two rows that meet on the screen meet there exactly, no line between them.
 //!
 //! Facts: Version 1's and Version 2's maps/map7_s03.rs ("The ending effect's sparks", "The flash", "The ending effect's
 //! sprites").
@@ -31,6 +33,7 @@ use engine::scene::{self, Blend, Id, Item, Shape as SceneShape, tint_from_bytes}
 // The game's division: by zero -1 (1 for a number below 0), the remainder the number itself (a random number between
 // equal bounds is one below them, Version 1's map7_s03 `random_between`).
 use crate::effects::map_fx::{div, rem, untextured};
+use crate::environment::returned_depth;
 use crate::maths;
 use crate::maths::Vector;
 use crate::sound::requests;
@@ -70,6 +73,8 @@ const ID_FLASH: u16 = 0x154;
 /// second drawn in the same step takes the next.
 const GRID_IDS: u64 = 2048;
 const FLASH_IDS: u64 = 512;
+/// The most flashes drawn at one place in a step (the scene's own and the frame hook's).
+const FLASHES_AT_A_PLACE: u64 = 2;
 const FLASH_QUADS: usize = 288;
 /// A table entry of the game's drawing order: 8 256ths of a metre of view depth.
 const ENTRY: i32 = 8;
@@ -174,22 +179,25 @@ struct Sprite {
 }
 
 /// A quad the grid or the flash draws on the screen: its id, its corners (from the screen's middle), their colours (the
-/// game's colour words) and the entry of the game's table it is linked at.
+/// game's colour words), the entry of the game's table it is linked at, and the entry whose depth it is laid at (its
+/// grid's one: see `screen_item`).
 #[derive(Clone, Copy, Debug)]
 struct ScreenQuad {
     id: Id,
     corners: [(i32, i32); 4],
     colours: [u32; 4],
     entry: i32,
+    laid: i32,
 }
 
-/// The quads drawn on the screen in a step (`step`, the step's tick), and how many grids and flashes they are.
+/// The quads drawn on the screen in a step (`step`, the step's tick), how many grids they are, and how many flashes at
+/// each of the flash's places.
 #[derive(Clone, Debug, Default)]
 struct ScreenDraws {
     step: Option<u32>,
     quads: Vec<ScreenQuad>,
     grids: u64,
-    flashes: u64,
+    flashes: [u64; 3],
 }
 
 /// A spark: its place (4096ths, from the sparks' centre), velocity, on, heat, life and wait.
@@ -224,6 +232,8 @@ pub struct Ending {
     centre: Vector,
     frozen: bool,
     heat: Vec<u8>,
+    /// The grid's columns added each side (Widescreen, drawing alone: `super::side_cells`), set as its heat is cleared.
+    side: i32,
     loudness: i32,
     voices: [i32; 6],
     voice_recent: i32,
@@ -272,8 +282,10 @@ pub fn start_sparks(w: &mut World, at: Vector) {
 
 /// The sparks cleared: no heat, none on, the sound at full loudness.
 pub fn clear_sparks(w: &mut World) {
+    let side = super::side_cells(w);
     let e = &mut w.effects.ending;
-    e.heat = vec![0; (COLUMNS * (ROWS + 2)) as usize];
+    e.side = side;
+    e.heat = vec![0; (columns(e) * (ROWS + 2)) as usize];
     e.sparks = vec![Spark::default(); SPARK_COUNT];
     e.loudness = FULL_LOUDNESS;
 }
@@ -548,19 +560,30 @@ fn move_sparks(w: &mut World) {
     }
 }
 
+/// The grid's columns: the game's 41 and those added each side.
+fn columns(e: &Ending) -> i32 {
+    COLUMNS + 2 * e.side
+}
+
+/// The grid's left edge on the screen (from its middle): the game's -164, the added columns before it.
+fn left_edge(e: &Ending) -> i32 {
+    -164 - e.side * CELL
+}
+
 /// Heats the cell under screen point (`x`, `y`) to `heat` / 16 (at most 255), the grid's corner at (-164, -100).
 fn heat_cell(w: &mut World, x: i32, y: i32, heat: i32) {
     let e = &mut w.effects.ending;
+    let (columns, left) = (columns(e), left_edge(e));
     let cell_of = |v: i32| -> i32 {
         let v = v as i16;
         let half = (CELL / 2) as i16;
         let v = v.wrapping_add(if v > 0 { half } else { -half });
         (v / CELL as i16) as i32
     };
-    let (column, row) = (cell_of(x + 164), cell_of(y + 100));
-    if column > 0 && column < COLUMNS && row > 0 && row < ROWS {
+    let (column, row) = (cell_of(x - left), cell_of(y + 100));
+    if column > 0 && column < columns && row > 0 && row < ROWS {
         let h = heat >> 4;
-        e.heat[((row + 1) * COLUMNS + column) as usize] = if h < 0x100 { h as u8 } else { 0xFF };
+        e.heat[((row + 1) * columns + column) as usize] = if h < 0x100 { h as u8 } else { 0xFF };
     }
 }
 
@@ -568,7 +591,7 @@ fn heat_cell(w: &mut World, x: i32, y: i32, heat: i32) {
 /// game's order of resets: on the first column the cell above is dropped too, on the last column all but the cell below).
 fn spread(w: &mut World) {
     let e = &mut w.effects.ending;
-    let c = COLUMNS as usize;
+    let c = columns(e) as usize;
     let heat = &mut e.heat;
     for i in 0..ROWS as usize {
         let line = c * (i + 1);
@@ -608,7 +631,7 @@ fn bytes(word: u32) -> [u8; 3] {
     [word as u8, (word >> 8) as u8, (word >> 16) as u8]
 }
 
-/// The screen's draws of this step, none yet in a new step: the list, and how many grids and flashes it holds.
+/// The screen's draws of this step, none yet in a new step.
 fn screen_draws(w: &mut World) -> &mut ScreenDraws {
     let ticks = w.clock.ticks;
     let screen = &mut w.effects.ending.screen;
@@ -616,14 +639,15 @@ fn screen_draws(w: &mut World) -> &mut ScreenDraws {
         screen.step = Some(ticks);
         screen.quads.clear();
         screen.grids = 0;
-        screen.flashes = 0;
+        screen.flashes = [0; 3];
     }
     screen
 }
 
-/// An added shaded quad on the screen at its corners (from the screen's middle), linked at `entry` of the game's table.
-fn shaded(screen: &mut ScreenDraws, id: Id, corners: [(i32, i32); 4], colours: [u32; 4], entry: i32) {
-    screen.quads.push(ScreenQuad { id, corners, colours, entry });
+/// An added shaded quad on the screen at its corners (from the screen's middle), linked at `entry` of the game's table and
+/// laid at the depth of its entry `laid`.
+fn shaded(screen: &mut ScreenDraws, id: Id, corners: [(i32, i32); 4], colours: [u32; 4], entry: i32, laid: i32) {
+    screen.quads.push(ScreenQuad { id, corners, colours, entry, laid });
 }
 
 /// Where screen point (`x`, `y`) (from the screen's middle) lies at view depth `depth` (256ths of a metre), in the world:
@@ -639,10 +663,12 @@ fn on_screen(w: &World, (x, y): (i32, i32), depth: i32) -> [f32; 3] {
 
 /// A quad of the screen as a scene item: on the camera's rays through its corners, at its place of the game's order
 /// whatever its depth (everything nearer than that is seen over it), its corners' colours the game's bytes as they are.
+/// Its corners are laid at the depth of `ScreenQuad::laid`, the same for a whole grid: they are whole 256ths of a metre
+/// there, so two rows laid each at its own depth put the edge they share up to a pixel apart on the screen, a dark line
+/// where nothing was drawn or a bright one where both were.
 fn screen_item(w: &World, quad: &ScreenQuad) -> Item {
-    let depth = quad.entry * ENTRY;
-    let corners = quad.corners.map(|c| on_screen(w, c, depth));
-    Item { ordered_at: Some(scene::metres_from_256ths(depth)), ..untextured(quad.id, corners, quad.colours.map(bytes), Blend::Add) }
+    let corners = quad.corners.map(|c| on_screen(w, c, quad.laid * ENTRY));
+    Item { ordered_at: Some(scene::metres_from_256ths(quad.entry * ENTRY)), ..untextured(quad.id, corners, quad.colours.map(bytes), Blend::Add) }
 }
 
 /// The table entry the grid's first row is linked at: 250 past half the sparks' depth, the table's 2036 from half a depth
@@ -657,16 +683,18 @@ fn first_row_entry(depth: i32) -> i32 {
 /// first row at `first_row_entry` of the game's table, each row after it 10 entries nearer.
 fn draw_grid(w: &mut World) {
     let heat = std::mem::take(&mut w.effects.ending.heat);
-    let colour = |column: i32, row: i32| tables::HEAT_COLOURS[heat[((row + 1) * COLUMNS + column) as usize] as usize];
-    let mut entry = first_row_entry(w.effects.ending.depth);
+    let (columns, left, side) = (columns(&w.effects.ending), left_edge(&w.effects.ending), w.effects.ending.side);
+    let colour = |column: i32, row: i32| tables::HEAT_COLOURS[heat[((row + 1) * columns + column) as usize] as usize];
+    let first = first_row_entry(w.effects.ending.depth);
+    let mut entry = first;
     let screen = screen_draws(w);
-    let pass = screen.grids * GRID_IDS;
+    let pass = screen.grids * GRID_IDS.max((ROWS * columns) as u64);
     screen.grids += 1;
-    let (x, y) = (-164, -100);
+    let (x, y) = (left, -100);
     for row in 1..ROWS {
         let mut above = colour(0, row - 1);
         let mut here = colour(0, row);
-        for column in 1..COLUMNS {
+        for column in 1..columns {
             let (above_left, left) = (above, here);
             above = colour(column, row - 1);
             here = colour(column, row);
@@ -675,13 +703,14 @@ fn draw_grid(w: &mut World) {
             }
             let (x0, y0) = (x + column * CELL, y + row * CELL);
             let (x1, y1) = (x0 + CELL, y0 + CELL);
-            let (corners, colours) = if (column + row) & 1 != 0 {
+            // (Each square split as the game splits it, whatever columns lie before it.)
+            let (corners, colours) = if (column - side + row) & 1 != 0 {
                 ([(x0, y0), (x1, y0), (x0, y1), (x1, y1)], [above_left, above, left, here])
             } else {
                 ([(x1, y0), (x0, y0), (x1, y1), (x0, y1)], [above, above_left, here, left])
             };
-            let id = Id::of(ID_GRID, pass + (row * COLUMNS + column) as u64);
-            shaded(screen, id, corners, colours, entry);
+            let id = Id::of(ID_GRID, pass + (row * columns + column) as u64);
+            shaded(screen, id, corners, colours, entry, first);
         }
         entry -= ROW_STEP;
     }
@@ -698,7 +727,7 @@ fn draw_flash(w: &mut World, which: i32) {
     }
     let at = tables::FLASH_PLACES[which as usize];
     let seen = w.view.see_view(view_of(w, at));
-    let scale = div(w.view.distance.wrapping_mul(200), seen.view[2].wrapping_add(1));
+    let scale = flash_scale(w.view.distance, seen.view[2]);
     if scale > 100 {
         return;
     }
@@ -713,11 +742,22 @@ fn draw_flash(w: &mut World, which: i32) {
     star(&mut quads, (sin, cos), 4, -512, maths::mul_fixed(scale, 15000), maths::mul_fixed(scale, 1500), seen.x, seen.y, 0x10_2020);
     rays(&mut quads, (sin, cos), seen.x, seen.y, scale);
     let screen = screen_draws(w);
-    let pass = screen.flashes * FLASH_IDS;
-    screen.flashes += 1;
+    // (Named by its place, then by which of that place's flashes of the step it is, the second one drawn over the
+    // first: counted over all places alike, the one flash of a step at one place and the first of the next step's two at
+    // another were one name, and the picture between the two steps slid the star across.)
+    let nth = &mut screen.flashes[which as usize];
+    let pass = (which as u64 * FLASHES_AT_A_PLACE + *nth) * FLASH_IDS;
+    *nth += 1;
     for (k, (corners, colours)) in quads.into_iter().enumerate() {
-        shaded(screen, Id::of(ID_FLASH, pass + k as u64), corners, colours, FLASH_ENTRY);
+        shaded(screen, Id::of(ID_FLASH, pass + k as u64), corners, colours, FLASH_ENTRY, FLASH_ENTRY);
     }
+}
+
+/// How big the flash is drawn on the screen at view depth `vz` (256ths of a metre): 200 times the distance over the
+/// depth the game's projection gives back, a quarter of the view depth, and one (Version 1's map7_s03.rs
+/// `screen_scale`). Over 100, nearer than 7 m, the game draws none.
+fn flash_scale(distance: i32, vz: i32) -> i32 {
+    div(distance.wrapping_mul(200), returned_depth(vz).wrapping_add(1))
 }
 
 /// A quad of the flash: its corners on the screen and their colours.
@@ -1303,8 +1343,135 @@ mod tests {
         let mut frame = scene::Frame::default();
         hand_over(&w, &mut frame);
         assert!(frame.items.is_empty());
-        let flash = ScreenQuad { id: Id::of(ID_FLASH, 0), corners: [(0, 0); 4], colours: [0x14_1414; 4], entry: FLASH_ENTRY };
+        let flash = ScreenQuad { id: Id::of(ID_FLASH, 0), corners: [(0, 0); 4], colours: [0x14_1414; 4], entry: FLASH_ENTRY, laid: FLASH_ENTRY };
         assert_eq!(screen_item(&w, &flash).ordered_at, Some(300.0 / 32.0));
+    }
+
+    /// Two squares of the grid that meet on the screen meet in the world too, corner for corner, however the camera looks:
+    /// the rows, each at its own place of the order, leave no line between them.
+    #[test]
+    fn the_grids_rows_meet_without_a_line() {
+        let mut w = crate::chars::testing::world(crate::chars::testing::data());
+        for (n, angles) in [[0, 0, 0], [100, 700, 0], [-333, 1500, 37], [517, 3011, -90]].into_iter().enumerate() {
+            let rotation = maths::rotation(&w.data, angles, maths::Order::ZxyInverse);
+            w.view.set_camera(maths::Transform { rotation, translation: [572_217 >> 4, -1234, -410_009 >> 4] });
+            w.clock.ticks += 1;
+            w.effects.ending.heat = vec![200; (COLUMNS * (ROWS + 2)) as usize];
+            w.effects.ending.depth = 700 + 413 * n as i32;
+            draw_grid(&mut w);
+            let mut frame = scene::Frame::default();
+            hand_over(&w, &mut frame);
+            let mut laid: std::collections::HashMap<(i32, i32), [f32; 3]> = Default::default();
+            let mut met = 0;
+            for (item, quad) in frame.items.iter().zip(&w.effects.ending.screen.quads) {
+                let scene::Shape::Shaded { corners, .. } = item.shape else { panic!("a shaded quad") };
+                for (at, place) in quad.corners.into_iter().zip(corners) {
+                    let first = *laid.entry(at).or_insert(place);
+                    assert_eq!(first, place, "camera {n}, the screen's {at:?}");
+                    met += 1;
+                }
+            }
+            assert_eq!((met, laid.len() as i32), (4 * (COLUMNS - 1) * (ROWS - 1), COLUMNS * ROWS));
+        }
+    }
+
+    /// The flash's size on the screen by the depth the game's projection gives back, a quarter of the view depth
+    /// (Version 1's map7_s03.rs `screen_scale`): at 8 m 224 x 200 / (512 + 1) = 87, its rays 1.5 times as long, its
+    /// widest tip 15000 / 4096 of it; none nearer than 7 m, and none behind the camera.
+    #[test]
+    fn the_flash_is_as_big_as_the_game_draws_it() {
+        assert_eq!(flash_scale(224, 2048), 87);
+        assert_eq!((flash_scale(224, 1788), flash_scale(224, 1784)), (100, 100));
+        assert_eq!((flash_scale(224, 1768), flash_scale(224, 0), flash_scale(224, -500)), (101, 44800, 44800));
+        let mut w = crate::chars::testing::world(crate::chars::testing::data());
+        // The first place 8 m straight ahead of a level camera.
+        let [x, y, z] = tables::FLASH_PLACES[0];
+        let at = |w: &mut World, ahead: i32| {
+            w.view.set_camera(maths::Transform { rotation: [[4096, 0, 0], [0, 4096, 0], [0, 0, 4096]], translation: [x, y, z - ahead] });
+            w.clock.ticks += 1;
+            draw_flash(w, 0);
+            w.effects.ending.screen.quads.iter().filter(|_| w.effects.ending.screen.step == Some(w.clock.ticks)).flat_map(|q| q.corners.map(|c| c.0)).max()
+        };
+        assert_eq!(at(&mut w, 2048), Some(maths::mul_fixed(87, 15000)));
+        assert_eq!(at(&mut w, 1700), None, "nearer than 7 m the game draws none");
+    }
+
+    /// The good ending's scene goes from one flash a step at its first place to two at its second: neither has the
+    /// first one's name (the picture between the two steps would slide the star across), nor each other's; the two keep
+    /// theirs from step to step.
+    #[test]
+    fn a_flash_at_another_place_is_another() {
+        let mut w = crate::chars::testing::world(crate::chars::testing::data());
+        let [x, y, z] = tables::FLASH_PLACES[0];
+        w.view.set_camera(maths::Transform { rotation: [[4096, 0, 0], [0, 4096, 0], [0, 0, 4096]], translation: [x, y, z - 9000] });
+        let mut step = |places: &[i32]| -> Vec<Id> {
+            w.clock.ticks += 1;
+            places.iter().for_each(|&p| draw_flash(&mut w, p));
+            w.effects.ending.screen.quads.iter().map(|q| q.id).collect()
+        };
+        let (one, two, next) = (step(&[0]), step(&[1, 1]), step(&[1, 1]));
+        assert!(!one.is_empty() && two.len() > one.len());
+        let names: std::collections::HashSet<Id> = one.iter().chain(&two).copied().collect();
+        assert_eq!(names.len(), one.len() + two.len());
+        assert_eq!(two, next);
+    }
+
+    /// With Widescreen the grid goes on past the picture's sides at every width a screen gives (its outermost, dimmer column
+    /// outside), its cells where the game's are; off, or on a 4:3 screen, it is the game's 41 columns.
+    #[test]
+    fn the_grid_spans_the_wide_picture() {
+        let mut w = World::default();
+        clear_sparks(&mut w);
+        assert_eq!((columns(&w.effects.ending), left_edge(&w.effects.ending)), (COLUMNS, -164), "off: the game's grid");
+        w.picture.widescreen = engine::picture::Widescreen::On;
+        for (size, side) in [([1600, 1200], 0), ([1366, 1000], 3), ([2704, 1696], 6), ([2880, 1620], 9), ([3440, 1440], 18), ([5120, 1440], 36)] {
+            w.screen_size = size;
+            clear_sparks(&mut w);
+            let e = &w.effects.ending;
+            assert_eq!((e.side, columns(e), e.heat.len()), (side, COLUMNS + 2 * side, (columns(e) * (ROWS + 2)) as usize), "{size:?}");
+            // (The grid's second and last but one points, from the middle: a cell inside its ends.)
+            let (left, right) = (left_edge(e) + 2 * CELL, left_edge(e) + (columns(e) - 1) * CELL);
+            let half = (w.drawn_columns() + 1) / 2;
+            assert!(side == 0 || (left <= -half && right >= half), "{size:?}: {left} {right}, half {half}");
+        }
+    }
+
+    /// The light in a wide picture: over the middle as in the game's own, to the last cell, while it stays clear of the old
+    /// edge; at the old edge no step down to nothing, where the game's grid ends.
+    #[test]
+    fn a_wide_picture_shows_the_sparks_past_the_grid() {
+        let run = |widescreen: engine::picture::Widescreen, places: &[(i32, i32)]| {
+            let mut w = World::default();
+            w.picture.widescreen = widescreen;
+            w.screen_size = [2880, 1620];
+            clear_sparks(&mut w);
+            for step in 0..40 {
+                for &(x, y) in places {
+                    heat_cell(&mut w, x + step % 9, y, 0xFFF);
+                }
+                spread(&mut w);
+            }
+            w
+        };
+        let (off, on) = (engine::picture::Widescreen::Off, engine::picture::Widescreen::On);
+        let row = |w: &World, y: i32| -> Vec<i32> {
+            let e = &w.effects.ending;
+            (0..columns(e)).map(|c| i32::from(e.heat[((y + 1) * columns(e) + c) as usize])).collect()
+        };
+        let (mut game, mut wide) = (run(off, &[(-40, 0), (60, 30)]), run(on, &[(-40, 0), (60, 30)]));
+        draw_grid(&mut game);
+        draw_grid(&mut wide);
+        let quads = |w: &World| w.effects.ending.screen.quads.iter().map(|q| (q.corners, q.colours, q.entry)).collect::<Vec<_>>();
+        assert!(!quads(&game).is_empty() && quads(&game) == quads(&wide), "the same squares, split the same way");
+        let side = wide.effects.ending.side as usize;
+        for y in 0..ROWS {
+            assert_eq!(row(&wide, y)[side..side + COLUMNS as usize], row(&game, y)[..], "the middle, row {y}");
+            assert!(row(&wide, y)[..side].iter().all(|h| *h == 0));
+        }
+        // (A light standing on the game's left edge: the game's first column a half of what it is with the light going on.)
+        let (game, wide) = (run(off, &[(-160, 0), (-150, 0)]), run(on, &[(-160, 0), (-150, 0)]));
+        let y = 12;
+        assert!(row(&wide, y)[side - 2] > 0 && row(&wide, y)[side] > row(&game, y)[0], "{:?} {:?}", row(&wide, y), row(&game, y));
     }
 
     /// A random number between equal bounds divides by zero as the game does (a draw over 0 is -1): one below them,

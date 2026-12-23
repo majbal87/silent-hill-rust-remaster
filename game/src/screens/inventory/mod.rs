@@ -209,6 +209,15 @@ pub fn items_shown(w: &World) -> Vec<ItemShown> {
     draw::items_shown(w)
 }
 
+/// The items the item view shows when the screen opens: after an ending the results' (screens/results.rs), else
+/// Harry's (the ring and the equipped weapon are among them).
+pub fn items_ahead(w: &World) -> Vec<u8> {
+    if flow::opens_on_results(w) {
+        return crate::screens::results::ITEMS.to_vec();
+    }
+    w.save.items.iter().map(|slot| slot.item).filter(|&item| item != crate::saves::record::NO_ITEM).collect()
+}
+
 /// The inventory's values for the named line: `inventory.step` (the sub-step), `inventory.selection`,
 /// `inventory.command`, `inventory.frame` (the frame's step and the part it comes from), `ring.selected` (the slot
 /// chosen and the slot the ring shows selected), `ring.scroll`, `ring.slots` (the slots shown), `ring.scales`,

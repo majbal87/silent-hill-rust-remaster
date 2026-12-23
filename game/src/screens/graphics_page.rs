@@ -2,10 +2,11 @@
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The GRAPHICS & MUSIC page (the owner's word, Nov 15, 10:45 pm and the menus' that night): Version 1's page (its addons
+//! The GRAPHICS page (GRAPHICS & MUSIC until 1.5; the owner's word, Nov 15, 10:45 pm and the menus' that night): Version 1's page (its addons
 //! settings_page.rs), opened from its row under Brightness in the game's Options and from the pause menu, with first LOOK (Original
 //! or Native, Custom once a row it sets is changed: the owner's look, Nov 21, in the place and by the rule of Version
-//! 1's Picture row), the rows of the picture's size: SCREEN SCALE, SIZE and RESOLUTION, the picture's look: COLOR LOOK (Full Color, Jitter:
+//! 1's Picture row), the rows of the picture's size: SCREEN SCALE, SIZE and RESOLUTION, the picture's look: COLOR LOOK (Full Color, Neo Dither
+//! (shown under that name on his word, Dec 22, 2026: "I want to call it dither ... Neo dither sounds good"; in the code and the settings file it stays jitter):
 //! the owner's jitter, tuned in SH Studio, or Original Dither: the original's own colours and dither, Version 1's
 //! Original look; the owner, Nov 20) and EFFECTS (Full Color or Original Dither: the game's light layers in the
 //! console's own dither; the owner's word, Nov 16, ~10:20 am), and DISPLAY (Window or Full Screen), in Version 1's
@@ -13,8 +14,8 @@
 //! Studio's finer pictures; the owner, Nov 16), and last the Remaster's own LIGHTING, Original or Per-pixel (the owner,
 //! Nov 20: "I think we have to add per pixel lighting"; Per-pixel is Native's, Original the original's light; "Per-pixel
 //! Lighting" with On and Off runs into the values' column), and under it GROUNDING, Off, Original or Contact (the owner, Nov 22: "the
-//! grounding effects in the game... a switch on and off inside the game"; Off until he says otherwise, the look
-//! Original's Off). They set the World's `picture` (engine::picture) and the
+//! grounding effects in the game... a switch on and off inside the game"; on, Original, since Nov 26 as one
+//! of Native's rows; the look Original's Off). They set the World's `picture` (engine::picture) and the
 //! window's full screen, which take at once and the settings file keeps as they change (settings::keep_options).
 //! Under the look, Version 1's STEADY 3D (Off, On, Moving Only) and, set in under it and grey while it is Off, its
 //! CORNERS and TEXTURES (the owner, Nov 16 and 20; docs/notes/steady-3d.md): at Resolution Original they leave the
@@ -279,7 +280,7 @@ fn values(w: &World) -> [Vec<u8>; ROWS.len()] {
     let display = if w.window.in_fullscreen { "Full_Screen" } else { "Window" };
     let look = match p.color_look() {
         ColorLook::Full => "Full_Color",
-        ColorLook::Jitter => "Jitter",
+        ColorLook::Jitter => "Neo_Dither",
         ColorLook::OriginalDither => "Original_Dither",
     };
     let effects = match p.effects {
@@ -344,15 +345,15 @@ fn help(w: &World, row: i32) -> String {
         },
         LOOKS_ROW => match p.look() {
             Some(Look::Original) => "The original's look".into(),
-            Some(Look::Native) => "Native resolution, your look".into(),
+            Some(Look::Native) => "Native resolution, the new look".into(),
             None => "Left/Right: Original or Native".into(),
         },
         LOOK_ROW => match p.color_look() {
             ColorLook::Full => "Full color, no dither".into(),
-            ColorLook::Jitter => "Full color with your jitter".into(),
+            ColorLook::Jitter => "Full color with a fine grain".into(),
             ColorLook::OriginalDither => "The original's colors and dither".into(),
         },
-        SMOOTH_ROW if !smooth_acts(p) => "With Full Color or Jitter above".into(),
+        SMOOTH_ROW if !smooth_acts(p) => "With Full Color or Neo Dither".into(),
         SMOOTH_ROW if p.smooth => "Full color without its steps".into(),
         SMOOTH_ROW => "Full color in the game's steps".into(),
         EFFECTS_ROW => match p.effects {
@@ -400,7 +401,7 @@ fn help(w: &World, row: i32) -> String {
         READOUT_ROW => match w.window.readout {
             Readout::Off => "No numbers on the screen".into(),
             Readout::FrameRate => "Pictures a second, at the top".into(),
-            Readout::Full => "The Mac's load, as macmon's".into(),
+            Readout::Full => "Frame rate and the Mac's load".into(),
         },
         DISPLAY_ROW if w.window.in_fullscreen => "Cmd F or Alt Enter: window".into(),
         DISPLAY_ROW => "Cmd F or Alt Enter: full screen".into(),
@@ -739,7 +740,7 @@ fn band_value_x(w: &World) -> i32 {
 fn every_value(w: &World) -> Vec<Vec<u8>> {
     let label = |s: &str| s.replace(' ', "_").into_bytes();
     let p = &w.picture;
-    let mut all: Vec<Vec<u8>> = ["Original", "Native", "Custom", "Auto", "On", "Off", "Full_Color", "Jitter", "Original_Dither", "Original_Fine", "Window", "Full_Screen", "Zoom_Movies", "Soft_edges", "Real_lamp", "Hard_edges", "240", "120", "60", "30"]
+    let mut all: Vec<Vec<u8>> = ["Original", "Native", "Custom", "Auto", "On", "Off", "Full_Color", "Neo_Dither", "Original_Dither", "Original_Fine", "Window", "Full_Screen", "Zoom_Movies", "Soft_edges", "Real_lamp", "Hard_edges", "240", "120", "60", "30"]
         .iter()
         .map(|s| s.as_bytes().to_vec())
         .collect();
@@ -887,7 +888,7 @@ mod tests {
         step(&mut w, SIDE_ROW, -1);
         assert_eq!(w.window.readout_side, Side::Right, "Left or Right: the other side");
         step(&mut w, READOUT_ROW, 1);
-        assert_eq!((w.window.readout, row(&w)), (Readout::Full, ("Full".to_string(), "The_Mac's_load,_as_macmon's".to_string())));
+        assert_eq!((w.window.readout, row(&w)), (Readout::Full, ("Full".to_string(), "Frame_rate_and_the_Mac's_load".to_string())));
         // No room beside the picture (the window tells): both rows say so while it is on; Off says nothing of it.
         w.window.readout_no_room = true;
         assert_eq!((help(&w, READOUT_ROW).as_str(), help(&w, SIDE_ROW).as_str()), ("No_room_beside_the_picture_here", "No_room_beside_the_picture_here"));
@@ -910,18 +911,18 @@ mod tests {
         let mut w = World::default();
         w.screen_lines = 720;
         let look = |w: &World| values(w)[LOOK_ROW as usize].clone();
-        assert_eq!(look(&w), b"Jitter");
+        assert_eq!((look(&w), help(&w, LOOK_ROW)), (b"Neo_Dither".to_vec(), "Full_color_with_a_fine_grain".to_string()));
         step(&mut w, LOOK_ROW, 1);
         assert_eq!((look(&w), help(&w, LOOK_ROW)), (b"Original_Dither".to_vec(), "The_original's_colors_and_dither".to_string()));
         step(&mut w, LOOK_ROW, 1);
         assert_eq!(look(&w), b"Full_Color");
         step(&mut w, LOOK_ROW, -1);
         step(&mut w, LOOK_ROW, -1);
-        assert_eq!((look(&w), w.picture.original_dither), (b"Jitter".to_vec(), false), "never the dither with the jitter");
+        assert_eq!((look(&w), w.picture.original_dither), (b"Neo_Dither".to_vec(), false), "never the dither with the jitter");
         let row = |w: &World| (values(w)[LOOKS_ROW as usize].clone(), help(w, LOOKS_ROW));
         // A game started with no settings: Native. Effects Original Dither (Native's is Original Fine): Custom. Right:
         // Original, its rows; Size and Clear Maps kept.
-        assert_eq!(row(&w), (b"Native".to_vec(), "Native_resolution,_your_look".to_string()));
+        assert_eq!(row(&w), (b"Native".to_vec(), "Native_resolution,_the_new_look".to_string()));
         step(&mut w, EFFECTS_ROW, -1);
         step(&mut w, SIZE_ROW, 1);
         step(&mut w, CLEAR_MAPS_ROW, 1);
@@ -939,8 +940,8 @@ mod tests {
         step(&mut w, STEADY_ROW, 1);
         assert_eq!(row(&w).0, b"Custom");
         step(&mut w, LOOKS_ROW, -1);
-        assert_eq!(row(&w), (b"Native".to_vec(), "Native_resolution,_your_look".to_string()));
-        assert_eq!((w.picture.resolution, look(&w), w.picture.effects, w.picture.steady), (Resolution::Native, b"Jitter".to_vec(), Effects::Fine, Steady::On));
+        assert_eq!(row(&w), (b"Native".to_vec(), "Native_resolution,_the_new_look".to_string()));
+        assert_eq!((w.picture.resolution, look(&w), w.picture.effects, w.picture.steady), (Resolution::Native, b"Neo_Dither".to_vec(), Effects::Fine, Steady::On));
         // Smooth (under Color Look): Native's On; Off reads Custom, On Native again; grey and still with Original
         // Dither, which Original sets with Smooth Off.
         assert_eq!((values(&w)[SMOOTH_ROW as usize].as_slice(), help(&w, SMOOTH_ROW).as_str()), (&b"On"[..], "Full_color_without_its_steps"));
@@ -970,11 +971,47 @@ mod tests {
         assert_eq!(row(&w).0, b"Custom", "and with the grounding's other way");
         step(&mut w, GROUNDING_ROW, 1);
         assert_eq!(row(&w).0, b"Original");
-        assert_eq!(help(&w, SMOOTH_ROW), "With_Full_Color_or_Jitter_above");
+        assert_eq!(help(&w, SMOOTH_ROW), "With_Full_Color_or_Neo_Dither");
         step(&mut w, SMOOTH_ROW, 1);
         assert!(!w.picture.smooth, "still with Original Dither");
         step(&mut w, LOOKS_ROW, 1);
         assert_eq!((row(&w).0, w.picture.smooth, w.picture.grounding, w.picture.effects), (b"Native".to_vec(), true, true, Effects::Fine));
+    }
+
+    /// Every help line fits the page's 288 pixels in the game's font: each row walked through all its values from the
+    /// Native look and from the Original one, at Native and at the game's own pixels, every row's line measured at each
+    /// step, with the lines the window alone decides (no room beside the picture, full screen, a screen slower than the
+    /// row's rate).
+    #[test]
+    fn the_help_lines_fit() {
+        let mut lines = std::collections::BTreeSet::new();
+        for (original, small, no_room, full, screen) in [(false, false, false, false, 120), (true, false, false, true, 60), (false, true, true, false, 0), (true, true, false, false, 60)] {
+            let mut w = World::default();
+            w.text.widths = crate::text::tests::WIDTHS.to_vec();
+            w.screen_lines = 720;
+            (w.window.readout_no_room, w.window.in_fullscreen, w.window.screen_rate) = (no_room, full, screen);
+            if original {
+                step(&mut w, LOOKS_ROW, 1);
+            }
+            if small {
+                step(&mut w, RESOLUTION_ROW, 1);
+            }
+            for row in LOOKS_ROW..=SIDE_ROW {
+                for _ in 0..12 {
+                    for of in LOOKS_ROW..=SIDE_ROW {
+                        let line = help(&w, of);
+                        let across = width(&w, line.as_bytes());
+                        assert!(across > 0 && across <= 288, "{line}: {across}");
+                        lines.insert(line);
+                    }
+                    step(&mut w, row, 1);
+                }
+            }
+        }
+        // (The held line that was 302 pixels wide, and the longest there are, are among them.)
+        for line in ["With_Full_Color_or_Neo_Dither", "No_room_beside_the_picture_here", "The_original's_dots_and_red_edge", "The_original's_colors_and_dither", "Cmd_F_or_Alt_Enter:_window"] {
+            assert!(lines.contains(line), "{line} not met: {lines:#?}");
+        }
     }
 
     /// Steady 3D (Version 1's rows): Off, On, Moving Only round; Corners and Textures still while it is Off; the help

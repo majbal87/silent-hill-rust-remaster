@@ -280,13 +280,8 @@ fn still_models_of_different_sizes_chart_a_face_they_both_darken_alike() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A picture is whole only once its rooms' grounding is laid (the Brightness screen's small pictures are drawn again
-/// until whole: app previews.rs). Two rooms, each a floor with a wall darkening it; Grounding switched on after the
-/// records came in (Options, then Brightness), its looks made aside as the window's are: the grounding's store lays one
-/// room a picture, so the first picture with it is not whole. Drawn again until whole, it is the picture of a renderer
-/// that waited for every record and the grounding.
-#[test]
-fn a_picture_is_whole_only_once_its_grounding_is_laid() {
+/// The records of two rooms side by side, each a floor with a wall darkening it, and their grounding baked.
+fn two_rooms(name: &str) -> PathBuf {
     // (A floor 3 m wide from z 2 to 8, and a wall 2 m high along its outer edge, facing it.)
     let room = |side: f32| {
         let (inner, outer) = (0.1 * side, 3.0 * side);
@@ -298,7 +293,7 @@ fn a_picture_is_whole_only_once_its_grounding_is_laid() {
         };
         quads(&[([[a, 1.0, 8.0], [b, 1.0, 8.0], [a, 1.0, 2.0], [b, 1.0, 2.0]], [0.0, -1.0, 0.0]), wall])
     };
-    let dir = std::env::temp_dir().join(format!("engine-gpu-ground-whole-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("engine-gpu-ground-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     engine::named::write_record(&dir, "left", &mut room(-1.0)).unwrap();
     engine::named::write_record(&dir, "right", &mut room(1.0)).unwrap();
@@ -309,14 +304,28 @@ fn a_picture_is_whole_only_once_its_grounding_is_laid() {
         let baked = baker.bake((name, Transform::IDENTITY), &[], 1.5, Duration::from_secs(30), &[]).expect("baked");
         write_room(&room_file(&dir, name), &baked).unwrap();
     }
-    let scene = || {
-        let mut f = frame(1, None);
-        f.rooms.clear();
-        for (id, name) in [(1, "meshes/left"), (2, "meshes/right")] {
-            f.rooms.push(Room { id: Id(id), mesh: MeshName::new(name), world: Transform::IDENTITY, groups: vec![0] });
-        }
-        f
-    };
+    dir
+}
+
+/// The two rooms of `two_rooms`, drawn.
+fn both() -> Frame {
+    let mut f = frame(1, None);
+    f.rooms.clear();
+    for (id, name) in [(1, "meshes/left"), (2, "meshes/right")] {
+        f.rooms.push(Room { id: Id(id), mesh: MeshName::new(name), world: Transform::IDENTITY, groups: vec![0] });
+    }
+    f
+}
+
+/// A picture is whole only once its rooms' grounding is laid (the Brightness screen's small pictures are drawn again
+/// until whole: app previews.rs). Two rooms, each a floor with a wall darkening it; Grounding switched on after the
+/// records came in (Options, then Brightness), its looks made aside as the window's are: the grounding's store lays one
+/// room a picture, so the first picture with it is not whole. Drawn again until whole, it is the picture of a renderer
+/// that waited for every record and the grounding.
+#[test]
+fn a_picture_is_whole_only_once_its_grounding_is_laid() {
+    let dir = two_rooms("whole");
+    let scene = both;
     let mut waited = renderer(&dir);
     let _ = draw(&mut waited, &scene(), "whole-waited-0");
     assert!(waited.wait_for_records(Duration::from_secs(20)));
@@ -349,5 +358,179 @@ fn a_picture_is_whole_only_once_its_grounding_is_laid() {
     }
     println!("whole after {draws} pictures");
     assert_eq!(differ(&picture, &grounded), 0, "whole: both rooms' grounding laid");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A room whose mesh the game loaded before it is shown stands with its grounding in its first picture, both of two
+/// rooms shown at once (a hard cut): its bake is read with its mesh (gpu::ground `ahead`), not from its first picture on.
+#[test]
+fn a_room_loaded_before_it_is_shown_comes_with_its_grounding() {
+    let dir = two_rooms("ahead");
+    let mut waited = renderer(&dir);
+    let _ = draw(&mut waited, &both(), "ahead-waited-0");
+    assert!(waited.wait_for_records(Duration::from_secs(20)));
+    let grounded = draw(&mut waited, &both(), "ahead-waited");
+    let mut r = renderer(&dir);
+    // (The black pictures before the place is shown.)
+    let mut black = frame(0, None);
+    black.rooms.clear();
+    let _ = draw(&mut r, &black, "ahead-black");
+    // The game's loads, as its step boundary has them in.
+    let loads = r.resources.reader().expect("the records' reader");
+    for name in ["meshes/left", "meshes/right"] {
+        engine::loads::Drawing::ask(&loads, name);
+    }
+    engine::loads::Drawing::settle(&loads, Duration::from_secs(20));
+    let _ = draw(&mut r, &black, "ahead-black-2");
+    assert!(r.wait_for_ground_in(Duration::from_secs(20)), "the bakes are in");
+    let first = draw(&mut r, &both(), "ahead-first");
+    assert_eq!(r.stats().left_out, 0, "their meshes are in");
+    assert_eq!(differ(&first, &grounded), 0, "the first picture has both rooms' grounding");
+    assert!(r.drawn_whole());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A thing standing on a room loaded before it is shown has its grounding in the first picture that knows it stands still
+/// (its second game step): its own shade and the floor's round it are worked with the room, not from that picture on.
+#[test]
+fn a_still_model_of_a_room_loaded_before_it_is_shown_has_its_grounding_once_it_is_still() {
+    let stand = at(0.4, 1.0, 4.2);
+    let dir = records("ahead", stand);
+    let mut waited = renderer(&dir);
+    // (Its records in, then its grounding.)
+    for step in 1..3 {
+        let _ = draw(&mut waited, &frame(step, Some(stand)), "still-ahead-waited-0");
+        assert!(waited.wait_for_records(Duration::from_secs(20)));
+    }
+    let grounded = draw(&mut waited, &frame(3, Some(stand)), "still-ahead-waited");
+    let mut r = renderer(&dir);
+    let mut black = frame(0, None);
+    black.rooms.clear();
+    let _ = draw(&mut r, &black, "still-ahead-black");
+    let loads = r.resources.reader().expect("the records' reader");
+    for name in ["meshes/floor", "meshes/box"] {
+        engine::loads::Drawing::ask(&loads, name);
+    }
+    engine::loads::Drawing::settle(&loads, Duration::from_secs(20));
+    let _ = draw(&mut r, &black, "still-ahead-black-2");
+    assert!(r.wait_for_ground_in(Duration::from_secs(20)), "the bakes are in");
+    let seen = draw(&mut r, &frame(1, Some(stand)), "still-ahead-first");
+    assert_eq!(r.stats().left_out, 0, "their meshes are in");
+    assert!(differ(&seen, &grounded) > 30, "the box grounds the floor: {} pixels", differ(&seen, &grounded));
+    let first = draw(&mut r, &frame(2, Some(stand)), "still-ahead-second");
+    assert_eq!(differ(&first, &grounded), 0, "the second step's picture has the floor's grounding and the box's");
+    // Taken away, the floor is its own again.
+    let mut floor = renderer(&dir);
+    let _ = draw(&mut floor, &frame(1, None), "still-ahead-floor-0");
+    assert!(floor.wait_for_records(Duration::from_secs(20)));
+    let alone = draw(&mut floor, &frame(2, None), "still-ahead-floor");
+    assert_eq!(differ(&draw(&mut r, &frame(3, None), "still-ahead-taken"), &alone), 0, "nothing of it left");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A box open at the top, seen from inside: its bottom at y = 1, `side` metres square, its walls `high`; round it, at
+/// the walls' top, level ground (0.4 m wide a side).
+fn a_hollow(side: f32, high: f32) -> Mesh {
+    let (a, z, o, t) = (side / 2.0, 4.5, side / 2.0 + 0.4, 1.0 - high);
+    let up = [0.0, -1.0, 0.0];
+    let level = |x0: f32, x1: f32, z0: f32, z1: f32, y: f32| ([[x0, y, z1], [x1, y, z1], [x0, y, z0], [x1, y, z0]], up);
+    quads(&[
+        level(-a, a, z - a, z + a, 1.0),
+        ([[-a, t, z + a], [a, t, z + a], [-a, 1.0, z + a], [a, 1.0, z + a]], [0.0, 0.0, -1.0]),
+        ([[a, t, z - a], [-a, t, z - a], [a, 1.0, z - a], [-a, 1.0, z - a]], [0.0, 0.0, 1.0]),
+        ([[-a, t, z - a], [-a, t, z + a], [-a, 1.0, z - a], [-a, 1.0, z + a]], [1.0, 0.0, 0.0]),
+        ([[a, t, z + a], [a, t, z - a], [a, 1.0, z + a], [a, 1.0, z - a]], [-1.0, 0.0, 0.0]),
+        level(-o, -a, z - o, z + o, t),
+        level(a, o, z - o, z + o, t),
+        level(-a, a, z - o, z - a, t),
+        level(-a, a, z + a, z + o, t),
+    ])
+}
+
+/// A thing that must be found, lying in a hollow, keeps being seen under the grounding (gpu::ground's still models,
+/// `keeps`; the owner, Dec 22, 2026), its own pixels alone made lighter and its shade's shape kept; out in the open it is
+/// drawn as baked, as is a thing the game does not say so of. By the settings as they are: another way or strength set
+/// while playing is as if it had been so from the start.
+#[test]
+fn a_thing_that_must_be_found_keeps_being_seen() {
+    const SEEN: f32 = 0.65;
+    let dir = std::env::temp_dir().join(format!("engine-gpu-ground-seen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    engine::named::write_record(&dir, "hollow", &mut a_hollow(0.3, 0.3)).unwrap();
+    engine::named::write_record(&dir, "book", &mut a_book()).unwrap();
+    let mut white = Picture { width: 1, height: 1, layers: 1, texels: vec![255, 255, 255, engine::draw2d::Texel::SOLID] };
+    engine::named::write_record(&dir, "white", &mut white).unwrap();
+    let mut baker = Baker::new(&dir).unwrap_or_else(|e| panic!("NO GRAPHICS CARD: {e}"));
+    let (within, open) = (at(0.02, 1.0, 4.48), at(0.35, 0.7, 4.48));
+    let baked = baker.bake(("meshes/hollow", Transform::IDENTITY), &[], 1.5, Duration::from_secs(30), &[]).expect("the room baked");
+    write_room(&room_file(&dir, "meshes/hollow"), &baked).unwrap();
+    for world in [within, open] {
+        let placed = baker.bake_placement(("meshes/book", world), &[("meshes/hollow", Transform::IDENTITY)], 1.5, Duration::from_secs(30), &[]).expect("baked");
+        write_placement(&placement_file(&dir, "meshes/book", &world), "meshes/book", &world, &placed).unwrap();
+    }
+    // Seen from straight above, near enough for the book to be some hundred pixels.
+    let seen = |step: u64, world: Transform, kept_seen: bool| {
+        let mut f = frame(step, None);
+        let down = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]];
+        f.camera.world = Transform { rotation: down, translation: [world.translation[0], 0.3, world.translation[2]] };
+        f.rooms[0].mesh = MeshName::new("meshes/hollow");
+        f.models.push(Model { id: Id(2), mesh: MeshName::new("meshes/book"), world, look: Look { kept_seen, ..Look::default() }, cut: false });
+        f
+    };
+    let looks = |way: &str, strength: &str, sky: &str| {
+        let mut l = engine::looks::Looks::default();
+        for (k, v) in [("grounding", "on"), ("grounding.show", "on"), ("grounding.way", way), ("grounding.strength", strength), ("grounding.light", strength), ("grounding.sky", sky)] {
+            l.general.set(k, v).unwrap();
+        }
+        l
+    };
+    let drawn = |set: &engine::looks::Looks, world: Transform, kept_seen: bool| {
+        let mut r = renderer(&dir);
+        r.set_looks(set.clone());
+        // (Its records in, then its grounding.)
+        for step in [1, 2] {
+            let _ = draw(&mut r, &seen(step, world, kept_seen), "seen-0");
+            assert!(r.wait_for_records(Duration::from_secs(20)));
+        }
+        let p = draw(&mut r, &seen(3, world, kept_seen), &format!("seen-{kept_seen}"));
+        (r, p)
+    };
+    // The open ground's grey: all of its light left.
+    let whole = drawn(&looks("original", "0", "55"), within, false).1.chunks_exact(4).map(|p| f32::from(p[0])).fold(0.0, f32::max);
+    for (way, strength, sky) in [("original", "200", "55"), ("contact", "200", "55"), ("original", "300", "100"), ("contact", "300", "100")] {
+        let set = looks(way, strength, sky);
+        let (_, as_baked) = drawn(&set, within, false);
+        let (_, kept) = drawn(&set, within, true);
+        // Its own pixels: the camera is over its middle, 0.68 m from its top.
+        let half = (0.05 / 0.68 * 224.0 * H as f32 / 224.0) as usize;
+        let own = |i: usize| (i % W as usize).abs_diff(W as usize / 2) <= half + 1 && (i / W as usize).abs_diff(H as usize / 2) <= half + 1;
+        let pairs: Vec<(usize, u8, u8)> = as_baked.chunks_exact(4).zip(kept.chunks_exact(4)).enumerate().map(|(i, (a, b))| (i, a[0], b[0])).collect();
+        let changed: Vec<_> = pairs.iter().filter(|p| p.1 != p.2).collect();
+        assert!(changed.len() > 100 && changed.iter().all(|p| own(p.0) && p.2 > p.1), "{way} {strength}: {} pixels changed, all its own, all lighter", changed.len());
+        // (Only its top is seen from above, the better lit half of it and a little more.)
+        let mut left: Vec<f32> = pairs.iter().filter(|p| (p.0 % W as usize).abs_diff(W as usize / 2) < half && (p.0 / W as usize).abs_diff(H as usize / 2) < half).map(|p| f32::from(p.2) / whole).collect();
+        left.sort_by(|a, b| b.total_cmp(a));
+        let mean = left.iter().sum::<f32>() / left.len() as f32;
+        println!("{way} {strength} sky {sky}: {} pixels, the top keeps {mean:.3} of its light", changed.len());
+        assert!((SEEN - 0.03..SEEN + 0.06).contains(&mean), "{way} {strength}: the top keeps {mean} of its light");
+        // The shade's shape: what was darker is not lighter now.
+        let mut by_light: Vec<_> = changed.iter().map(|p| (p.1, p.2)).collect();
+        by_light.sort();
+        assert!(by_light.windows(2).all(|p| p[0].0 == p[1].0 || p[1].1 + 1 >= p[0].1), "{way} {strength}: the shade keeps its shape");
+    }
+    // Grounding so light that the book keeps more than that by itself, and the book out in the open: as baked.
+    let set = looks("original", "200", "55");
+    for (set, world, what) in [(looks("original", "30", "55"), within, "a light grounding"), (set.clone(), open, "the open")] {
+        assert_eq!(differ(&drawn(&set, world, false).1, &drawn(&set, world, true).1), 0, "in {what} it keeps its light by itself: as baked");
+    }
+    // The settings changed while it stands there: the next picture is as if they had been so.
+    let (mut r, first) = drawn(&set, within, true);
+    for (way, strength, sky) in [("contact", "200", "55"), ("original", "300", "100"), ("original", "30", "55"), ("original", "200", "55")] {
+        let set = looks(way, strength, sky);
+        r.set_looks(set.clone());
+        let now = draw(&mut r, &seen(4, within, true), "seen-changed");
+        assert_eq!(differ(&now, &drawn(&set, within, true).1), 0, "{way} {strength} set while it stands there");
+    }
+    assert_eq!(differ(&draw(&mut r, &seen(5, within, true), "seen-back"), &first), 0, "the settings back");
     let _ = std::fs::remove_dir_all(&dir);
 }

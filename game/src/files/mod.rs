@@ -89,6 +89,15 @@ pub struct Queue {
     pub held: bool,
 }
 
+/// Every record the drawing draws of the game's file `file` read for it and on the card by the next step boundary
+/// (engine::loads `ask_drawing`), with nothing in the game's queue: a file Version 1 reads into the console's picture
+/// memory for what only the drawing holds in ours. Nothing for a file the disc reader made no record of.
+pub fn read_for_drawing(w: &World, loads: &mut Loads, file: u32) {
+    if let Some(record) = w.data.sources.iter().find_map(|(record, &f)| (f == file).then_some(record)) {
+        loads.ask_drawing(record);
+    }
+}
+
 /// Asks the loads for the picture `name` aside from the game's queue (nothing of the game's reads changes: a picture
 /// only an addition of ours draws, such as Version 1's Brightness screen's button icon).
 pub(crate) fn request_picture_aside(loads: &mut Loads, name: &str) -> LoadId {

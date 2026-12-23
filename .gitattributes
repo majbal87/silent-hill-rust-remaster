@@ -2,3 +2,7 @@
 # They are documentation, not the game's code: keep them out of the language bar.
 # (They go into the download's disk image and onto each Release.)
 tools/image/pages/*.html linguist-documentation
+
+# The pictures and pages under docs/ show what a version changed (the release pages link to them).
+# They are documentation, not the game's code: keep them out of the language bar.
+docs/** linguist-documentation

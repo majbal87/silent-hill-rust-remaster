@@ -1,16 +1,8 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What SH Studio saves taken while the game runs, as Version 1's game takes SH Studio's saves (its frontend's
-//! hdr_settings.rs, lit_places.rs, feel_game.rs, note.rs, dualsense.rs): each file it reads looked at about once a
-//! second (its modified time and length), a new save read and applied from the next step; a file that cannot be read
-//! leaves what is in use, tried again a second later. The looking and reading run on a thread of their own, never the
-//! game's or the window's, so no frame waits for a file.
-//!
-//! Followed: the app's settings file (SH Studio's HDR, Black Level, Jitter, Fire, Children, Cybil and On Harry pages
-//! save into it), the designs' folder beside it (`on-harry/`, the On Harry page's Save copies the picked designs
-//! there), and SH Studio's controller feel (its copy of the feel as it plays, feel-playing.txt; only read). The X note's file is followed by
-//! the note itself (x_note.rs), the same way.
+//! Follow the player's settings and designs on a background thread. Apply changes at the next game step.
+//! The controller profile comes from the app. The player's own feel settings still take precedence.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -49,36 +41,17 @@ fn folder_stamp(dir: &Path) -> Vec<(PathBuf, Stamp)> {
 pub enum Saved {
     /// The settings file: as last read, and as now.
     Settings { before: Settings, now: Settings },
-    /// SH Studio's feel file's text (none: there is none).
-    Feel(Option<String>),
     /// Harry's designs, read again from the designs' folder by the settings' picks.
     Designs(Vec<DesignFiles>),
-}
-
-/// SH Studio's controller feel file: its copy of the feel as it plays, each moment from the profile picked in its
-/// Controls page (SH_FEEL_FILE: another file, for tests); with no SH Studio's, the app's own copy (inside.rs). Only read.
-pub fn feel_file() -> PathBuf {
-    match std::env::var_os("SH_FEEL_FILE") {
-        Some(p) => PathBuf::from(p),
-        None => {
-            let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
-            crate::inside::or_carried(home.join("Library/Application Support/SH Studio").join("feel-playing.txt"), "feel-playing.txt")
-        }
-    }
-}
-
-/// SH Studio's feel file's text now (none: not there or not readable).
-pub fn read_feel(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path).ok()
 }
 
 /// What the looking thread follows and last saw.
 struct Follow {
     settings: PathBuf,
-    feel: PathBuf,
     designs: PathBuf,
+    /// The prepared game (the designs the app makes from it: on_harry.rs).
+    data: PathBuf,
     seen_settings: Stamp,
-    seen_feel: Stamp,
     seen_designs: Vec<(PathBuf, Stamp)>,
     read: Settings,
 }
@@ -99,19 +72,12 @@ impl Follow {
                 }
             }
         }
-        let f = stamp(&self.feel);
-        if f != self.seen_feel {
-            self.seen_feel = f;
-            if out.send(Saved::Feel(read_feel(&self.feel))).is_err() {
-                return false;
-            }
-        }
         let d = folder_stamp(&self.designs);
         if d != self.seen_designs {
             self.seen_designs = d;
             designs_again = true;
         }
-        if designs_again && out.send(Saved::Designs(crate::on_harry::read(&self.read, &self.designs))).is_err() {
+        if designs_again && out.send(Saved::Designs(crate::on_harry::read(&self.read, &self.designs, &self.data))).is_err() {
             return false;
         }
         true
@@ -124,18 +90,15 @@ pub struct Live {
 }
 
 impl Live {
-    /// Follows the settings file at `settings` (as the game read it at its start: `read`), the designs' folder
-    /// `designs` and SH Studio's feel file `feel`, from their state now, on a thread of its own that ends with the app
-    /// (or when the game no longer listens).
-    pub fn start(settings: PathBuf, read: Settings, designs: PathBuf, feel: PathBuf) -> Live {
+    /// Watch the app's own files until the game closes. `data`: the prepared game.
+    pub fn start(settings: PathBuf, read: Settings, designs: PathBuf, data: PathBuf) -> Live {
         let (tx, rx) = channel();
         let mut f = Follow {
             seen_settings: stamp(&settings),
-            seen_feel: stamp(&feel),
             seen_designs: folder_stamp(&designs),
             settings,
-            feel,
             designs,
+            data,
             read,
         };
         let spawned = std::thread::Builder::new().name("settings saved".into()).spawn(move || {
@@ -148,7 +111,7 @@ impl Live {
             }
         });
         if let Err(e) = spawned {
-            eprintln!("[settings] the thread that follows SH Studio's saves: {e}: a save shows at the next start");
+            eprintln!("[settings] the settings thread: {e}: a save shows at the next start");
         }
         Live { saves: rx }
     }
@@ -189,7 +152,7 @@ mod tests {
         dir
     }
 
-    /// Nothing changed: nothing sent. A settings save: sent with the file as before; a feel save: its text; a pick's
+    /// Nothing changed: nothing sent. A settings save: sent with the file as before; a separate profile ignored; a pick's
     /// line changed: the designs read again; the receiver gone: the thread's look ends.
     #[test]
     fn a_new_save_is_sent_once() {
@@ -200,11 +163,10 @@ mod tests {
         let (tx, rx) = channel();
         let mut f = Follow {
             seen_settings: stamp(&settings),
-            seen_feel: stamp(&feel),
             seen_designs: folder_stamp(&designs),
             settings: settings.clone(),
-            feel: feel.clone(),
             designs: designs.clone(),
+            data: d.join("data"),
             read,
         };
         assert!(f.look(&tx));
@@ -213,7 +175,7 @@ mod tests {
         std::fs::write(&feel, "handgun: strength 90\n").unwrap();
         assert!(f.look(&tx));
         let got: Vec<Saved> = rx.try_iter().collect();
-        assert_eq!(got.len(), 3);
+        assert_eq!(got.len(), 2);
         match &got[0] {
             Saved::Settings { before, now } => {
                 assert_eq!(before.get("fire.size"), Some("100"));
@@ -221,15 +183,14 @@ mod tests {
             }
             _ => panic!("the settings first"),
         }
-        assert!(matches!(&got[1], Saved::Feel(Some(t)) if t.contains("strength 90")));
-        assert!(matches!(&got[2], Saved::Designs(files) if files.is_empty()), "the pick's design is not in the folder");
+        assert!(matches!(&got[1], Saved::Designs(files) if files.is_empty()), "the pick's design is not in the folder");
         assert!(f.look(&tx));
         assert_eq!(rx.try_iter().count(), 0, "the same files: nothing again");
         std::fs::remove_file(&feel).unwrap();
         assert!(f.look(&tx));
-        assert!(matches!(rx.try_iter().next(), Some(Saved::Feel(None))), "the feel file gone");
+        assert_eq!(rx.try_iter().count(), 0, "a separate profile is never followed");
         drop(rx);
-        std::fs::write(&feel, "x").unwrap();
+        std::fs::write(&settings, "fire.size=110\n").unwrap();
         assert!(!f.look(&tx), "no game to send to");
         let _ = std::fs::remove_dir_all(&d);
     }

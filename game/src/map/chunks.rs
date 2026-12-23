@@ -722,7 +722,6 @@ pub fn set_grid_file(w: &mut World, _s: &mut Services<'_>, file: i32, x: i32, z:
 /// and sets up each active chunk read; then the pictures their materials are drawn with, and their meshes sent to the
 /// GPU once those are in.
 pub fn keep_loaded(w: &mut World, s: &mut Services<'_>, x0: i32, z0: i32, x1: i32, z1: i32) {
-    let wide = w.picture.widescreen.on();
     let World { map, files, data, .. } = w;
     let super::Map { chunks: c, objects, .. } = map;
     let items = &mut objects.items;
@@ -748,11 +747,10 @@ pub fn keep_loaded(w: &mut World, s: &mut Services<'_>, x0: i32, z0: i32, x1: i3
     update_pictures(c, items, files, s.loads);
     glows::update(&mut c.glows, files, s.loads);
     keep_drawn(c, files, data, s.loads);
-    // (The surfaces carried on past their end, of the chunks around: a hole mended always, a piece for the wide
-    // picture's sides with Widescreen on alone.)
+    // (The surfaces carried on past their end, of the chunks around: a hole mended, a piece for the wide picture's sides.)
     let Chunks { active, drawn, carried, .. } = c;
     let around = active.iter().filter_map(|a| a.kept.as_ref()).map(|k| k.name.as_str()).chain(drawn.iter().filter(|d| d.groups.is_some()).map(|d| d.name.as_str()));
-    super::carried::keep(carried, around, s.loads, wide);
+    super::carried::keep(carried, around, s.loads);
 }
 
 /// The chunks read for the drawing alone kept (decision FARTHER): outdoors, each chunk of the map's grid in the 3 x 3
@@ -1276,8 +1274,6 @@ pub fn chunk_world(x: i32, z: i32) -> engine::scene::Transform {
 /// kinds 0 and 1 of each group shown (drawn as the glows' tables' kinds 1 and 2).
 pub(super) fn hand_over(w: &World, rooms: &[ShownRoom], scene: &mut engine::scene::Frame) {
     let c = &w.map.chunks;
-    // (A surface carried on is handed only into a picture wider than the game's screen, with Widescreen on.)
-    let wide = w.picture.widescreen.on() && w.drawn_columns() > w.view.screen.width as i32;
     for room in rooms {
         let Some((name, groups)) = room_groups(c, room) else { continue };
         let (left, near) = (room.x.wrapping_mul(CHUNK), room.z.wrapping_mul(CHUNK));
@@ -1288,7 +1284,7 @@ pub(super) fn hand_over(w: &World, rooms: &[ShownRoom], scene: &mut engine::scen
             world,
             groups: room.groups.clone(),
         });
-        super::carried::hand_over(&c.carried, name, room.x, room.z, &room.groups, wide, scene);
+        super::carried::hand_over(&c.carried, name, room.x, room.z, &room.groups, scene);
         for &g in &room.glowing {
             let Some(group) = groups.get(g as usize) else { continue };
             for (n, glow) in group.glows.iter().enumerate() {
@@ -1801,8 +1797,9 @@ mod tests {
                 Model { name: "AIDKIT_N".into(), meshes: vec![with_material(0)], ..Model::default() },
                 Model { name: "SHELL_NE".into(), meshes: vec![with_material(1)], ..Model::default() },
                 Model { name: "AIDKIT_N".into(), meshes: vec![with_material(1)], ..Model::default() },
+                Model { name: "KEY_NEAR".into(), meshes: vec![with_material(1)], ..Model::default() },
             ],
-            draw_order: crate::records::chunks::Numbers(vec![0, 1, 2]),
+            draw_order: crate::records::chunks::Numbers(vec![0, 1, 2, 3]),
         };
         engine::named::write_record(&dir, "BG-BG_ITEM", &mut items).unwrap();
         let entry = |n: &str| pictures3d::Entry { name: n.into(), material: n.into(), rows: 1, palettes: 1 };
@@ -1852,7 +1849,7 @@ mod tests {
             assert_eq!(w.map.chunks.pictures.get("TIM00"), Some(&Picture::In));
             assert_eq!(w.map.chunks.pictures.get("BG_ETC"), Some(&Picture::In));
             let lib = w.map.objects.items.library.as_ref().unwrap();
-            assert_eq!((lib.models.models.len(), lib.name.as_str()), (3, "BG-BG_ITEM"));
+            assert_eq!((lib.models.models.len(), lib.name.as_str()), (4, "BG-BG_ITEM"));
             crate::map::add_object(&mut w, model, [q(400), 0, q(400)], [0; 3]);
             let m = &w.map.objects.models[model];
             assert_eq!((m.location, m.model), (Location::Items, 2));
@@ -1865,6 +1862,17 @@ mod tests {
             assert_eq!(models.len(), 1);
             assert_eq!((models[0].id, models[0].mesh.as_str()), (meshes::object_id(model, 0, 0), "meshes/BG-BG_ITEM.2"));
             assert_eq!(models[0].world.translation, [400.0, 0.0, 400.0]);
+            // A key lying out of doors is handed over as one the drawing keeps seen (map/objects.rs `kept_seen`); indoors
+            // it is not, and nothing else is.
+            let key = crate::map::set_model_name(&mut w, "KEY_NEAR");
+            for outdoors in [true, false] {
+                w.map.chunks.exterior = outdoors;
+                crate::map::add_object(&mut w, model, [q(400), 0, q(400)], [0; 3]);
+                crate::map::add_object(&mut w, key, [q(401), 0, q(400)], [0; 3]);
+                crate::map::draw_world_objects(&mut w);
+                let seen: Vec<_> = handed(&w).models.iter().map(|m| (m.mesh.as_str().to_string(), m.look.kept_seen)).collect();
+                assert_eq!(seen, [("meshes/BG-BG_ITEM.2".to_string(), false), ("meshes/BG-BG_ITEM.3".to_string(), outdoors)]);
+            }
         });
         let _ = std::fs::remove_dir_all(&dir);
     }

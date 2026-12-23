@@ -2,7 +2,7 @@
 // The game's rules are translated from silent-hill-decomp, Copyright (C) 2026 shdecompilations.
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The place map3_s04: the other hospital, its upper floors, where Harry meets Lisa.
+//! The place map3_s04: the other hospital, its first floor, where Harry meets Lisa.
 //!
 //! Lisa talks with Harry about the town, his daughter and the basement until his head hurts and the picture fades. A
 //! locked door with a sound beyond it, the Examination room key used on the women's bathroom, the Plate of Queen, the
@@ -26,7 +26,6 @@
 //!     6: elevator::elevator
 
 use engine::Services;
-use engine::controller::Buttons;
 
 use crate::environment::Attachment;
 use crate::events::{self, AnimCommand, BORDERS_SHOWN, CommonPickup, FADE_AUTO, FADE_BLACK, FADE_START, FADE_WAIT, Walker};
@@ -456,7 +455,9 @@ pub fn init_world_objects(w: &mut World, _s: &mut Services<'_>) {
 /// Each frame, by the chunk Harry is in. In cell (17, 18) the double doors. Near the save point (chunk (3, 2), past x
 /// 101.5 m and z 59 m) a sound once, as loud anywhere, and the map's spawn point 3 cleared if its point 2 is set. In chunk
 /// (4, 3), once Harry went below z 100 m and came back past 104 m, a sound up the hall once while its end is off screen.
-/// The right stick's button plays the knock. The plate, the save point; the pick-ups until taken.
+/// The plate, the save point; the pick-ups until taken. (The original also plays the locked door's knock here at any press
+/// of the right stick's button, wherever Harry is, the only place of the game that reads that button: by all signs the
+/// makers' try of the sound left in. It is left out; the knock is `locked_door`'s.)
 pub fn update_world_objects(w: &mut World, s: &mut Services<'_>) {
     let [x, _, z] = w.harry.position;
     let models = st(w).object_models.clone();
@@ -488,9 +489,6 @@ pub fn update_world_objects(w: &mut World, s: &mut Services<'_>) {
             events::set_story_flag(w, DOWN_THE_HALL);
         }
     }
-    if w.input.pads.first().is_some_and(|p| p.pressed.any(Buttons::R3)) {
-        requests::request(w, s, KNOCK);
-    }
     let common = st(w).common_models;
     objects::show_pickups(w, &common, &GROUND_PICKUPS);
 }
@@ -500,5 +498,29 @@ pub fn wake_puppet_doctors(w: &mut World, _s: &mut Services<'_>) {
     if flag(w, SAVE_POINT_SOUND_PLAYED) {
         chars::set_spawn_flags(w, PUPPET_DOCTOR, 2, SPAWN_FLAG_0);
         chars::set_spawn_flags(w, PUPPET_DOCTOR, 3, SPAWN_FLAG_0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use engine::controller::Buttons;
+
+    use super::*;
+    use crate::chars::testing::{data, with_services, world};
+
+    /// No button plays a sound of the place by itself: the knock is the locked door's alone (`locked_door`).
+    #[test]
+    fn no_button_knocks() {
+        let mut w = world(data());
+        w.map.name = NAME.into();
+        w.input.pads = vec![crate::input::Pad::default()];
+        with_services(std::path::Path::new("/nonexistent"), |s| {
+            requests::start_keyed(&mut w);
+            for button in 0..16 {
+                w.input.pads[0].pressed = Buttons(1 << button);
+                update_world_objects(&mut w, s);
+                assert_eq!(requests::take_keyed(&mut w), [], "button {button}");
+            }
+        });
     }
 }

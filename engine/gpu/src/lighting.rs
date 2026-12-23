@@ -30,7 +30,7 @@ use engine::scene::{Character, Environment, Fog, Light, LightKind, Transform};
 use crate::camera;
 
 /// The bytes of the view's record (scene.wgsl `View`).
-pub const VIEW_BYTES: usize = 17 * 16;
+pub const VIEW_BYTES: usize = 18 * 16;
 
 /// The light the frame is lit by: its first. The game hands over one light today (its world light: the flashlight or
 /// the scene's own, game/src/map/mod.rs `hand_over_light`).
@@ -42,9 +42,10 @@ pub fn light_of(lights: &[Light]) -> Option<&Light> {
 /// brightest, the strength the game set, the light's kind), the tint and the light; last, the lens's move (`pick`:
 /// none for a picture, `camera::GamePixel`'s for the picture of one of the game's pixels); then the jitter's numbers
 /// (gpu::picture `jitter_numbers`; all 0: none); then HDR's lit area of the light's source (gpu::hdr `lit_area`; none
-/// without HDR); last Steady 3D's numbers (gpu::picture `steady_numbers`; all 0: the 3D steady).
+/// without HDR); then Steady 3D's numbers (gpu::picture `steady_numbers`; all 0: the 3D steady); last the camera's own
+/// place `eye` (the rows undone would take the picture's aspect with the turn: scene.wgsl `drawn_at`).
 #[allow(clippy::too_many_arguments)]
-pub fn view_bytes(rows: &[[f32; 4]; 3], lens: &camera::Lens, pick: [f32; 2], environment: &Environment, light: Option<&Light>, jitter: crate::picture::JitterNumbers, lit_area: [f32; 4], steady: [f32; 4]) -> [u8; VIEW_BYTES] {
+pub fn view_bytes(rows: &[[f32; 4]; 3], eye: [f32; 3], lens: &camera::Lens, pick: [f32; 2], environment: &Environment, light: Option<&Light>, jitter: crate::picture::JitterNumbers, lit_area: [f32; 4], steady: [f32; 4]) -> [u8; VIEW_BYTES] {
     let mut v: Vec<f32> = Vec::with_capacity(VIEW_BYTES / 4);
     v.extend(rows.iter().flatten().copied());
     v.extend([lens.fx, lens.fy, lens.near, 0.0]);
@@ -73,6 +74,7 @@ pub fn view_bytes(rows: &[[f32; 4]; 3], lens: &camera::Lens, pick: [f32; 2], env
     // HDR's lit area of the light's source (gpu::hdr `lit_area`; none without HDR).
     v.extend(lit_area);
     v.extend(steady);
+    v.extend([eye[0], eye[1], eye[2], 0.0]);
     debug_assert_eq!(v.len() * 4, VIEW_BYTES);
     let mut bytes = [0u8; VIEW_BYTES];
     for (b, x) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(v) {

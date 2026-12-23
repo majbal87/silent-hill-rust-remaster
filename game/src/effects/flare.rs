@@ -178,9 +178,32 @@ fn settle_answer(w: &mut World) {
 /// left, as on a step that resumes a held one).
 pub fn place(w: &mut World) {
     super::water::begin_shine(w);
-    if !(w.light.kind == POINT_LIGHT && w.light.lens_flare != 0) {
-        return;
+    if w.light.kind == POINT_LIGHT && w.light.lens_flare != 0 && place_flare(w) {
+        super::water::step_shine(w);
     }
+}
+
+/// `place`'s flare alone, for the light as play left it: the game shown behind a settings page in a picture of another
+/// width than play's (screens/show_game.rs), where the light may be in sight, or no longer.
+pub(crate) fn place_again(w: &mut World) {
+    if w.light.kind == POINT_LIGHT && w.light.lens_flare != 0 {
+        place_flare(w);
+    }
+}
+
+/// Whether this step's flare is of a light beside the game's own screen: in sight only where a wide picture shows it.
+pub(crate) fn beside_the_screen(w: &World) -> bool {
+    let f = &w.effects.flare;
+    f.drawn == Some(w.clock.ticks) && f.point[0].abs() > w.view.screen.width as i32 / 2
+}
+
+/// Whether the item `id` is one of the flare's.
+pub(crate) fn is_flares(id: Id) -> bool {
+    id.0 >> 48 == u64::from(super::ids::FLARE)
+}
+
+/// The flare placed and the picture asked (`place`); false where the light is behind the camera.
+fn place_flare(w: &mut World) -> bool {
     if !w.environment.flare_off {
         let (point, turn, tilt) = aim_cone(w);
         let (distance, screen, tick, intensity) = (w.view.distance, w.view.screen, w.clock.ticks, w.light.lens_flare);
@@ -189,7 +212,7 @@ pub fn place(w: &mut World) {
         let f = &mut w.effects.flare;
         (f.point, f.turn, f.tilt) = (point, turn, tilt);
         if distance >> 1 >= point[2] {
-            return;
+            return false;
         }
         f.placed = true;
         f.target = target_strength(intensity, point[2], tilt) as i16;
@@ -199,7 +222,7 @@ pub fn place(w: &mut World) {
         let seen = x >= (-sw >> 1) && (sw >> 1) >= x && y >= (-sh >> 1) && (sh >> 1) >= y && z >= 0 && tilt as i16 as i32 > SEEN_TILT;
         f.asks = seen.then_some(tick);
     }
-    super::water::step_shine(w);
+    true
 }
 
 /// Where the light's cone is seen (gfx/env.rs `aim_cone`): the light's place and direction in the view, the turn from

@@ -32,7 +32,7 @@ pub use chunks::{
     read_item_models, reset_map, set_grid_file, set_map,
 };
 pub(crate) use enter::start_up;
-pub use objects::{Objects, ShownObject, add_object, add_one_of, forget_models, found_model, set_model_name};
+pub use objects::{Objects, ShownObject, add_object, add_one_of, added, for_sides, forget_models, found_model, set_model_name};
 #[cfg(test)]
 pub(crate) use objects::take_all_as_found;
 pub use rooms::room_at;

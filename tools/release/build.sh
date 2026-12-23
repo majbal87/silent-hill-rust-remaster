@@ -9,6 +9,9 @@
 # here from the commit unless given), so every build of one commit stamps the same day.
 # usage: sh tools/release/build.sh <out folder> <carried folder>
 #   IMAGE_PYTHON: a Python with dmgbuild (tools/release/image-python.txt), as tools/pack-image.sh asks.
+#   PREPARED: on a Mac with a prepared game only (a runner has none): an app folder of its own (settings.txt and data/,
+#   a copy, never a player's), for asking the finished app every drawing program it can want (below). Uses the card.
+# The carried files are this version's own or nothing is built (tools/release/check-carried.sh).
 # Makes <out>/Silent-Hill-Rust-Remaster-<version>.dmg and <out>/contents.sha256: the sha256 of every file the image
 # holds (the app's files one by one), sorted, for comparing two builds file by file.
 set -e
@@ -26,7 +29,24 @@ version=$(tr -d ' \n' < app/macos/VERSION)
 echo "build.sh: version $version from commit $commit ($(TZ=UTC date -r "$SOURCE_DATE_EPOCH" '+%Y-%m-%d %H:%M UTC'))" >&2
 echo "build.sh: $(rustc --version); $(cargo --version); Xcode $(xcodebuild -version 2>/dev/null | tr '\n' ' '); $(ld -v 2>&1 | head -1)" >&2
 mkdir -p "$out"
+sh tools/release/check-carried.sh "$carried"
 app=$(sh tools/pack-app.sh "$out" "$carried/records" "$carried/programs.pack")
+# The public app must never follow the editor's files, even on the developer's Mac.
+# Check the actual program and its launch settings before making a release image.
+for file in "$app/Contents/MacOS/silent-hill-remaster" "$app/Contents/Info.plist"; do
+  if LC_ALL=C grep -aEq 'Application Support/SH Studio|SH_FEEL_FILE|SH_NOTE_FILE|SH_MAPS_FINISHED' "$file"; then
+    echo "build.sh: $file still refers to external Studio settings" >&2
+    exit 1
+  else
+    [ "$?" -eq 1 ] || exit 1
+  fi
+done
+# With a prepared game at hand the finished app is asked itself (ask-programs.sh). This also sees a mix of settings the
+# menus reach that the file's making did not list.
+if [ -n "$PREPARED" ]; then
+  sh tools/release/ask-programs.sh "$app/Contents/MacOS/silent-hill-remaster" "$carried/programs.pack" "$PREPARED" "$out/asked.log" \
+    || { echo "build.sh: the carried file is not this app's own: no image made" >&2; exit 1; }
+fi
 pages="$root/tools/image/pages"
 image="$out/Silent-Hill-Rust-Remaster-$version.dmg"
 rm -f "$image"

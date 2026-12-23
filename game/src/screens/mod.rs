@@ -186,7 +186,8 @@ pub fn title(world: &mut World, services: &mut Services<'_>) {
 }
 
 pub fn options(world: &mut World, services: &mut Services<'_>) {
-    options::update(world, services)
+    options::update(world, services);
+    options::show_game::place_flare(world);
 }
 
 /// The title picture asked for from the file queue (U9a).

@@ -169,11 +169,13 @@ pub fn ready(disc: Option<&Path>, data: &Path, own: bool) -> Result<(), String> 
 
 /// What opens cut hard (force quit, crash, power cut) left in the app folder `app_dir` and its records `data`: the
 /// disc reader's folders beside the records (convert `sweep`), the grounding's folders being made in them (grounding.rs
-/// `sweep`), the saves chosen being gathered (first_open.rs `sweep`). Only folders named by this app with the number of
+/// `sweep`), the paper maps' finer pictures being made (made_maps.rs `sweep`), the saves chosen being gathered
+/// (first_open.rs `sweep`). Only folders named by this app with the number of
 /// a process no longer running (`running`): a running copy's are left to it. What was found, said.
 pub fn sweep(app_dir: &Path, data: &Path, running: &dyn Fn(u32) -> bool) -> Vec<String> {
     let mut said = convert::sweep(data, running);
     said.extend(crate::grounding::sweep(data, running));
+    said.extend(crate::made_maps::sweep(app_dir, running));
     said.extend(crate::first_open::sweep(app_dir, running));
     said
 }

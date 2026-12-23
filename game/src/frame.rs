@@ -135,12 +135,14 @@ fn step_frame(w: &mut World, services: &mut Services<'_>, pads: &[PadFrame], fra
     }
     let mut step = tick(w, services, pads);
     // The tick that ended had no frame to wait for (the main loop's end of a tick): the next tick runs in this frame,
-    // its picture the one shown.
+    // its picture the one shown, with what jumped in the tick before it (the picture blends from the last one shown).
     while std::mem::take(&mut w.clock.next_now) {
         services.canvas.begin();
+        let cuts = services.scene.cuts();
         if tick(w, services, pads) == Step::Drew {
             step = Step::Drew;
         }
+        services.scene.keep_cuts(&cuts);
     }
     sound::run_ticks(w, services);
     step

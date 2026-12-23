@@ -156,7 +156,7 @@ pub(crate) fn numbers(look: &Look, lifts: [Lift; 2], frame: &Frame, shows: Shows
         flags |= LIFTED;
     }
     let headroom = if shows == Shows::Covered { 1.0 } else { headroom };
-    let a = [headroom, KNEE, look.bright_surfaces, 0.0];
+    let a = [headroom, KNEE, look.bright_surfaces, frame.environment.brightness];
     let lift = [picture.lift, picture.start / 100.0, text.lift, text.start / 100.0];
     let mut bytes = [0u8; NUMBERS_BYTES];
     for (k, v) in a.iter().chain(&lift).enumerate() {

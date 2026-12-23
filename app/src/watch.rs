@@ -6,7 +6,7 @@
 //! runs unless a check asks; the picture written is the plain one either way.
 //!
 //! Each picture with a 3D scene is drawn three times from the same records (gpu::Check): its opaque draws as their
-//! numbers (which thing is seen at each pixel), the picture with every corner shaken an eighth of a millimetre in
+//! numbers (which thing is seen at each pixel), the picture with every corner shaken a 32nd of a millimetre in
 //! depth, and the picture as it is; the card counts each draw's pixels (gpu::tally). Then, a line a picture:
 //!
 //! ```text

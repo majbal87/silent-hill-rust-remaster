@@ -92,13 +92,15 @@ impl Slot {
 /// The kinds a room's entry frees: the blood's and the gunfire's (effects.rs:423-439).
 const FREED_BY_A_ROOM: [u8; 9] = [1, 2, 3, 15, 16, 17, 20, 21, 22];
 
-/// The effect slots: the list, the slot to look from next, and the step's frame (with the step's tick) for the
-/// hand-over.
+/// The effect slots: the list, the slot to look from next, the step's frame (with the step's tick) for the hand-over,
+/// and each slot's effect's name in the drawing (`drawn_as`), with how many were given.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Slots {
     pub list: Vec<Slot>,
     pub next: usize,
     pub shown: Option<(u32, Frame)>,
+    names: Vec<u64>,
+    named: u64,
 }
 
 impl Slots {
@@ -138,9 +140,25 @@ impl Slots {
             idx = count;
             self.list.push(Slot::Free);
         }
-        self.list[idx] = slot;
+        self.put(idx, slot);
         self.next = idx + 1;
         idx
+    }
+
+    /// Effect `slot` put in the free slot `idx`, with a name of its own for the drawing.
+    pub fn put(&mut self, idx: usize, slot: Slot) {
+        self.list[idx] = slot;
+        self.names.resize(self.list.len(), 0);
+        self.named += 1;
+        self.names[idx] = self.named;
+    }
+
+    /// The name in the drawing of the effect in slot `idx`: given as it took the slot, its own until it ends. Not the
+    /// slot's number: an effect that takes a slot in the step another left it is not that other one, and by its number
+    /// the picture's blend between two steps slid the one into the other. (An effect made anew each step has no name
+    /// that lasts here: its maker gives it one, slime.rs `strand`.)
+    pub fn drawn_as(&self, idx: usize) -> u64 {
+        self.names.get(idx).copied().unwrap_or(0)
     }
 }
 
@@ -245,8 +263,8 @@ pub fn step_on(w: &mut World, f: &Frame, ground: Ground<'_>) {
     w.effects.slots.shown = Some((w.clock.ticks, f.clone()));
 }
 
-/// Each slot handed over by its kind in the list's order, only on the step whose rules ran them; it only reads the
-/// World.
+/// Each slot handed over by its kind in the list's order, under its effect's name (`Slots::drawn_as`), only on the step
+/// whose rules ran them; it only reads the World.
 pub fn hand_over(w: &World, scene: &mut scene::Frame) {
     let Some((tick, f)) = &w.effects.slots.shown else { return };
     if *tick != w.clock.ticks {
@@ -264,7 +282,7 @@ pub fn hand_over(w: &World, scene: &mut scene::Frame) {
             Slot::AcidDrop(d) => super::acid::hand_over_drop(w, i, d, scene),
             Slot::Flake(p) => super::fire::hand_over(w, f, i, p, scene),
             Slot::Puff(p) => super::steam::hand_over(w, i, p, scene),
-            Slot::WaterDrop(d) => super::water::hand_over_drop(i, d, scene),
+            Slot::WaterDrop(d) => super::water::hand_over_drop(w, i, d, scene),
             Slot::Splash(p) => super::water::hand_over_splash(w, i, p, scene),
             Slot::Flash(x) => super::gunfire::hand_over_flash(w, i, x, scene),
             Slot::Smoke(p) => super::gunfire::hand_over_smoke(w, f, i, p, scene),
@@ -370,6 +388,28 @@ mod tests {
         assert_eq!((slots.list, slots.next), (vec![Slot::Free; 3], 0));
     }
 
+    /// An effect's name is its own from its take to its end: the same while it lives, a new one for the effect that takes
+    /// its slot after it, in the same step or in a new map.
+    #[test]
+    fn an_effect_keeps_its_name_and_never_gets_anothers() {
+        let mut slots = Slots::default();
+        slots.reset_to(2);
+        let (a, b) = (slots.take(of_kind(1)), slots.take(of_kind(2)));
+        let (first, other) = (slots.drawn_as(a), slots.drawn_as(b));
+        assert_ne!(first, other);
+        // The drop ends and a new one takes its slot at once.
+        slots.list[a] = Slot::Free;
+        assert_eq!(slots.take(of_kind(1)), a);
+        assert_ne!(slots.drawn_as(a), first, "another drop, another name");
+        assert_eq!(slots.drawn_as(b), other, "the pool keeps its own");
+        // A full list grows; a new map's slots begin again.
+        let grown = slots.take(of_kind(1));
+        let last = slots.drawn_as(grown);
+        slots.reset_to(2);
+        let again = slots.take(of_kind(1));
+        assert!(slots.drawn_as(again) > last, "never a name given before");
+    }
+
     /// A room's entry frees the blood's and the gunfire's kinds (1-3, 15-17, 20-22) and keeps every other.
     #[test]
     fn a_room_frees_the_short_kinds() {
@@ -385,7 +425,7 @@ mod tests {
 
     /// The step runs each slot by its kind in the list's order: a drop ages, a pool spreads, a kind not carried yet is
     /// left as it is, nothing drawn from the game's random numbers; a pool whose slot ended leaves the pool list. The
-    /// hand-over draws the drop and the pool in the list's order, by their slot numbers.
+    /// hand-over draws the drop and the pool in the list's order, by their names.
     #[test]
     fn the_step_runs_each_kind() {
         let mut w = World::default();
@@ -416,7 +456,7 @@ mod tests {
         assert_eq!(w.random.seed, seed);
         let mut scene = scene::Frame::default();
         hand_over(&w, &mut scene);
-        let id = |slot: usize, pass: u64| scene::Id::of(super::super::ids::BLOOD, slot as u64 * 4 + pass);
+        let id = |slot: usize, pass: u64| scene::Id::of(super::super::ids::BLOOD, w.effects.slots.drawn_as(slot) * 4 + pass);
         let ids: Vec<_> = scene.items.iter().map(|i| i.id).collect();
         assert_eq!(ids, [id(drop, 0), id(drop, 1), id(drop, 2), id(drop, 3), id(pool, 0), id(pool, 1), id(pool, 2)]);
     }

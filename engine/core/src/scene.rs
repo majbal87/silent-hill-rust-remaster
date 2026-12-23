@@ -200,12 +200,15 @@ pub struct Look {
     /// A model drawn as part of a character's drawing (what one holds): Steady 3D's Moving Only takes it as the
     /// character's (engine::picture `steady_jobs`). Every character is.
     pub with_character: bool,
+    /// A thing the player must find: standing still, the grounding never shades it past being seen (gpu::ground's still
+    /// models). Which things those are is the game's to say.
+    pub kept_seen: bool,
 }
 
 impl Default for Look {
     /// Opaque, whole, no dither.
     fn default() -> Look {
-        Look { blend: Blend::Opaque, fade: 1.0, dither: false, whole: None, light: None, with_character: false }
+        Look { blend: Blend::Opaque, fade: 1.0, dither: false, whole: None, light: None, with_character: false, kept_seen: false }
     }
 }
 
@@ -579,6 +582,17 @@ pub struct ItemView {
     pub drawn_as: Vec<(PictureName, PictureName)>,
 }
 
+/// What jumped in a step's hand-over (`Frame::cuts`): the camera, the item view's camera, and the models, characters
+/// and items that cut, by id.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cuts {
+    camera: bool,
+    item_view: bool,
+    models: Vec<Id>,
+    characters: Vec<Id>,
+    items: Vec<Id>,
+}
+
 /// Everything that exists this step, handed from the game to the engine once per game step (`Services::scene`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
@@ -654,12 +668,31 @@ pub struct Frame {
     /// The items drawn by Version 1's drawing order alone (`hand_item_in_order`), by their places in `items`, in the
     /// order handed over.
     pub in_order: Vec<usize>,
+    /// The items that are dust in the air, added over what they float before (`hand_dust_in_order`), by their places in
+    /// `items`, in the order handed over: HDR lifts what lies under them as if they were not there (gpu hdr.wgsl
+    /// `under_dust`). HDR's alone: without it they are any added item.
+    pub dust: Vec<usize>,
     /// The rooms shown only in the picture's sides, beside the game's own screen (`hand_room_beside`), by their ids:
     /// with Widescreen a piece of the set carried on past its end; where the picture has no sides, not drawn at all.
     pub beside: Vec<Id>,
     /// The rooms that mend a hole in the set (`hand_room_mended`), by their ids: drawn as any room, everywhere; ours,
     /// not the game's, so they cast nothing and are no part of the game's question about a pixel.
     pub mended: Vec<Id>,
+    /// What is handed over for a wide picture's sides alone (`for_sides`): each thing's list and its place there, and
+    /// the least columns of the game's a picture shows it in. It is handed whatever the picture's width, so a step kept
+    /// can be shown at another; `fit` leaves out what the picture drawn does not reach.
+    pub sides: Vec<(Handed, usize, i32)>,
+    /// The rooms that are a piece of another's surface carried on (`shade_as`), by their ids: they have no baked grounding of
+    /// their own and take that surface's.
+    pub shaded_as: Vec<(Id, Arc<Shade>)>,
+}
+
+/// Whose baked grounding a room of ours takes (`Frame::shaded_as`): the mesh it is a piece of, and for each of its own
+/// corners, in their order, the corners of that mesh it is read between, each with its share (the shares' sum is 1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shade {
+    pub mesh: MeshName,
+    pub corners: Vec<[(u32, f32); 4]>,
 }
 
 /// Which list of a frame a thing handed over went to (`Frame::handed`).
@@ -696,6 +729,30 @@ impl Frame {
         self.kept == Some(Kept::Keep) || self.feedback.is_some_and(|f| f.own)
     }
 
+    /// What jumped in this hand-over: the camera, the item view's camera, and each model, character and item that cut.
+    pub fn cuts(&self) -> Cuts {
+        Cuts {
+            camera: self.camera.cut,
+            item_view: self.item_view.as_ref().is_some_and(|v| v.camera.cut),
+            models: self.models.iter().filter(|m| m.cut).map(|m| m.id).collect(),
+            characters: self.characters.iter().filter(|c| c.cut).map(|c| c.id).collect(),
+            items: self.items.iter().filter(|i| i.cut).map(|i| i.id).collect(),
+        }
+    }
+
+    /// This hand-over is shown in place of an earlier step's that never was (`cuts` its jumps: two steps ran in one
+    /// frame and the second's picture is the one shown). The picture blends from the last one shown, so whatever jumped
+    /// in the step between jumped in this one too: it cuts here as well, never blended through.
+    pub fn keep_cuts(&mut self, cuts: &Cuts) {
+        self.camera.cut |= cuts.camera;
+        if let Some(view) = self.item_view.as_mut() {
+            view.camera.cut |= cuts.item_view;
+        }
+        self.models.iter_mut().filter(|m| cuts.models.contains(&m.id)).for_each(|m| m.cut = true);
+        self.characters.iter_mut().filter(|c| cuts.characters.contains(&c.id)).for_each(|c| c.cut = true);
+        self.items.iter_mut().filter(|i| cuts.items.contains(&i.id)).for_each(|i| i.cut = true);
+    }
+
     /// The start of a step: nothing exists until the step hands it over (the lists keep their room).
     pub fn clear(&mut self) {
         self.camera = Camera::default();
@@ -726,8 +783,59 @@ impl Frame {
         self.dots_kept_today = &[];
         self.lights_kept_today = &[];
         self.in_order.clear();
+        self.dust.clear();
         self.beside.clear();
         self.mended.clear();
+        self.sides.clear();
+        self.shaded_as.clear();
+    }
+
+    /// The thing handed over last is for the picture's sides alone: nothing of it in a picture of fewer than `columns` of
+    /// the game's columns (`Frame::sides`).
+    pub fn for_sides(&mut self, columns: i32) {
+        let Some(&kind) = self.handed.last() else { return };
+        let list = match kind {
+            Handed::Room => self.rooms.len(),
+            Handed::Model => self.models.len(),
+            Handed::Character => self.characters.len(),
+            Handed::Item => self.items.len(),
+        };
+        self.sides.push((kind, list - 1, columns));
+    }
+
+    /// The step as a picture `columns` of the game's columns wide shows it: what is handed for a wider one alone
+    /// (`Frame::sides`) left out, everything else as it was handed, in its order.
+    pub fn fit(&mut self, columns: i32) {
+        self.sides.retain(|side| side.2 > columns);
+        let out = std::mem::take(&mut self.sides);
+        if out.is_empty() {
+            return;
+        }
+        let left_out = |kind: Handed, at: usize| out.iter().any(|o| o.0 == kind && o.1 == at);
+        // (Where a list's thing `at` is once those before it are out; none for one that is out itself.)
+        let moved = |kind: Handed, at: usize| (!left_out(kind, at)).then(|| at - out.iter().filter(|o| o.0 == kind && o.1 < at).count());
+        let gone: Vec<Id> = out.iter().filter(|o| o.0 == Handed::Room).map(|o| self.rooms[o.1].id).collect();
+        self.beside.retain(|id| !gone.contains(id));
+        self.mended.retain(|id| !gone.contains(id));
+        self.shaded_as.retain(|(id, _)| !gone.contains(id));
+        fn keep<T>(list: &mut Vec<T>, stays: impl Fn(usize) -> bool) {
+            let mut at = 0..;
+            list.retain(|_| stays(at.next().unwrap_or(usize::MAX)));
+        }
+        keep(&mut self.rooms, |at| !left_out(Handed::Room, at));
+        keep(&mut self.models, |at| !left_out(Handed::Model, at));
+        keep(&mut self.characters, |at| !left_out(Handed::Character, at));
+        keep(&mut self.items, |at| !left_out(Handed::Item, at));
+        let mut at = [0usize; 4];
+        self.handed.retain(|&kind| {
+            let n = &mut at[kind as usize];
+            *n += 1;
+            !left_out(kind, *n - 1)
+        });
+        self.lights_alone = self.lights_alone.iter().filter_map(|&(at, kind)| Some((moved(Handed::Item, at)?, kind))).collect();
+        for list in [&mut self.in_order, &mut self.dust] {
+            *list = list.iter().filter_map(|&at| moved(Handed::Item, at)).collect();
+        }
     }
 
     /// A room handed over, after everything handed before it.
@@ -737,16 +845,25 @@ impl Frame {
     }
 
     /// A room handed over that is drawn only in the picture's sides, beside the game's own screen (`Frame::beside`):
-    /// the renderer cuts it at the screen's sides, pixel for pixel, so nothing of it reaches the picture's middle.
+    /// the renderer cuts it at the screen's sides, pixel for pixel, so nothing of it reaches the picture's middle. For a
+    /// picture wider than the game's screen alone (`Frame::sides`).
     pub fn hand_room_beside(&mut self, room: Room) {
         self.beside.push(room.id);
         self.hand_room(room);
+        self.for_sides(crate::picture::GAME_COLUMNS as i32 + 1);
     }
 
     /// A room handed over that mends a hole in the set (`Frame::mended`): drawn as any room, in every picture.
     pub fn hand_room_mended(&mut self, room: Room) {
         self.mended.push(room.id);
         self.hand_room(room);
+    }
+
+    /// The room handed over last takes its baked grounding from the surface it is a piece of (`Frame::shaded_as`).
+    pub fn shade_as(&mut self, shade: &Arc<Shade>) {
+        if let Some(room) = self.rooms.last() {
+            self.shaded_as.push((room.id, Arc::clone(shade)));
+        }
     }
 
     /// A model handed over, after everything handed before it.
@@ -784,6 +901,12 @@ impl Frame {
     pub fn hand_item_in_order(&mut self, item: Item) {
         self.in_order.push(self.items.len());
         self.hand_item(item);
+    }
+
+    /// Dust in the air handed over (`Frame::dust`), drawn by the game's order alone (`hand_item_in_order`).
+    pub fn hand_dust_in_order(&mut self, item: Item) {
+        self.dust.push(self.items.len());
+        self.hand_item_in_order(item);
     }
 }
 
@@ -1133,6 +1256,91 @@ mod tests {
         let mut cleared = view(vec![(1, 0.0)], false);
         cleared.clear();
         assert!(cleared.item_view.is_none());
+    }
+
+    /// What is for a wide picture's sides alone goes from a step fitted to a picture that does not reach it, and nothing
+    /// else does: the rest keeps its order, and every list that names an item by its place still names the same one.
+    #[test]
+    fn a_step_fitted_to_its_picture() {
+        let room = |id: u64| Room { id: Id(id), mesh: MeshName::new("meshes/room"), world: at(0.0), groups: vec![0] };
+        let item = |id: u64| Item {
+            id: Id(id),
+            shape: Shape::Sprite { place: [0.0; 3], size: [1.0; 2], places: [[0.0; 2]; 4], from_corner: false },
+            picture: PictureName::new(""),
+            colour: [1.0; 3],
+            blend: Blend::Add,
+            dither: false,
+            mark: None,
+            bands: None,
+            lit: false,
+            nearer: 0.0,
+            ordered_at: None,
+            ordered_nearer: None,
+            layer: 0,
+            cut: false,
+            flame: false,
+            light: None,
+        };
+        let step = |wide: bool| {
+            let mut f = Frame::default();
+            if wide {
+                f.hand_item(item(1));
+                f.for_sides(400);
+            }
+            f.hand_light(item(2), "lock");
+            f.hand_room(room(3));
+            if wide {
+                f.hand_room_beside(room(4));
+                f.hand_model(model(5, at(1.0)));
+                f.for_sides(350);
+            }
+            f.hand_room_mended(room(6));
+            f.hand_model(model(7, at(2.0)));
+            if wide {
+                f.hand_dust_in_order(item(8));
+                f.for_sides(330);
+            }
+            f.hand_dust_in_order(item(9));
+            f.hand_item_in_order(item(10));
+            f
+        };
+        let mut fitted = step(true);
+        fitted.fit(320);
+        assert_eq!(fitted, step(false), "the game's screen: as if nothing had been handed for the sides");
+        let mut wider = step(true);
+        wider.fit(427);
+        assert_eq!(wider, Frame { sides: Vec::new(), ..step(true) }, "a picture that reaches them all: every one");
+        let mut between = step(true);
+        between.fit(350);
+        assert_eq!(between.items.iter().map(|i| i.id.0).collect::<Vec<_>>(), [2, 8, 9, 10], "one for a wider picture still");
+        assert_eq!((between.models.len(), between.beside.len(), &between.dust[..], &between.lights_alone[..]), (2, 1, &[1, 2][..], &[(0, "lock")][..]));
+        let mut plain = step(false);
+        plain.fit(320);
+        assert_eq!(plain, step(false));
+    }
+
+    /// Two steps in one frame, the second's picture the one shown: what jumped in the first cuts in the second too, so
+    /// the blend from the last picture shown never passes through the jump; what did not jump still blends.
+    #[test]
+    fn a_step_shown_in_place_of_another_keeps_its_cuts() {
+        let shown = || Frame { models: vec![model(1, at(0.0)), model(2, at(0.0))], ..Frame::default() };
+        let mut unshown = Frame { models: vec![model(1, at(9.0)), model(2, at(1.0))], ..Frame::default() };
+        unshown.models[0].cut = true;
+        let mut next = Frame { models: vec![model(2, at(2.0)), model(1, at(9.0))], ..Frame::default() };
+        next.keep_cuts(&unshown.cuts());
+        let mid = two(shown(), next).blended(0.5);
+        assert!(close(mid.models[1].world.translation[0], 9.0), "the model that jumped is not blended");
+        assert!(close(mid.models[0].world.translation[0], 1.0), "the one that walked blends on");
+        // The camera cut in the step never shown: the picture is the shown step's as it is.
+        unshown.camera.cut = true;
+        let mut next = Frame { models: vec![model(2, at(2.0))], ..Frame::default() };
+        next.keep_cuts(&unshown.cuts());
+        assert!(next.camera.cut);
+        assert!(close(two(shown(), next).blended(0.5).models[0].world.translation[0], 2.0));
+        // Nothing jumped: nothing is cut.
+        let mut next = Frame { models: vec![model(2, at(2.0))], ..Frame::default() };
+        next.keep_cuts(&shown().cuts());
+        assert!(!next.camera.cut && !next.models[0].cut);
     }
 
     #[test]

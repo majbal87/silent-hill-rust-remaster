@@ -42,17 +42,20 @@ pub struct Options {
     pub deadline: Option<Duration>,
 }
 
-/// The game's window. For the player's own start (`player`: the app opened with no disc or records given) a game whose
-/// tables do not read never ends the app without a word: the first open's window says it and prepares the game again
-/// from the disc (first_open.rs); any other start ends with the reason.
-pub fn run(o: Options, player: bool) -> Result<(), String> {
+/// The game's window. For a start of the app's own (`own`: no records given; the disc given, `disc`, or not) a game
+/// whose tables do not read never ends the app without a word: the first open's window says it and prepares the game
+/// again from the disc (first_open.rs: the disc given read without asking, else chosen); any other start ends with the
+/// reason.
+pub fn run(o: Options, own: bool, disc: Option<PathBuf>) -> Result<(), String> {
     let app_dir = o.app_dir.clone();
+    // (A start given its disc, the Efficient game's, never asks for saves: first_open.rs. So it offers no Bring Saves….)
+    let asks_saves = disc.is_none();
     platform::menu::name_app(crate::APP_NAME);
     let (options, make) = match opening(o.clone()) {
         Ok(opened) => opened,
-        Err(e) if player => {
+        Err(e) if own => {
             eprintln!("[app] {e}: the first open's window prepares the game again");
-            return crate::first_open::run(o, Some(e));
+            return crate::first_open::run(o, Some(e), disc);
         }
         Err(e) => return Err(e),
     };
@@ -60,7 +63,9 @@ pub fn run(o: Options, player: bool) -> Result<(), String> {
     // The app menu's Bring Saves… (first_open.rs) and Uninstall (uninstall.rs), added as the window opens (the app's menu
     // made by then).
     let make = platform::mac::make(move |window, layer, asks| {
-        crate::first_open::add_to_menu(app_dir.clone());
+        if asks_saves {
+            crate::first_open::add_to_menu(app_dir.clone());
+        }
         crate::uninstall::add_to_menu(app_dir);
         make(window, layer, asks)
     });
@@ -82,25 +87,23 @@ pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), Strin
     // owner, Nov 20) and nothing is traced; SH Studio's Light & Shadows page shows and tunes them all.
     let looks_file = engine::looks::Looks::from_settings(&settings);
     let rumble = RumbleTuning::from_settings(&settings);
-    // SH Studio's controller feel (its copy of the feel as it plays, feel-playing.txt; none: the owner's built in), the
-    // settings' `feel.*` keys over it.
-    let studio_feel = crate::live::read_feel(&crate::live::feel_file());
-    let feel = rumble.and(Feel::from_studio(studio_feel.as_deref(), &settings));
-    // SH Studio's saves taken while the game runs (live.rs), from the files as they are now.
-    let live = crate::live::Live::start(settings_path.clone(), settings.clone(), o.app_dir.join("on-harry"), crate::live::feel_file());
-    let from = if studio_feel.is_some() { "SH Studio's copy of the feel as it plays" } else { "the owner's built in: no feel-playing.txt" };
+    // The player's settings override the bundled profile, just as in a replay.
+    let profile = crate::inside::text("feel-playing.txt");
+    let feel = rumble.and(Feel::from_studio(profile.as_deref(), &settings));
+    let live = crate::live::Live::start(settings_path.clone(), settings.clone(), o.app_dir.join("on-harry"), o.data.clone());
+    let from = if profile.is_some() { "bundled profile" } else { "built-in defaults" };
     eprintln!("[settings] controller feel {}", if feel.is_some() { format!("on ({from}; the settings' feel.* keys over it)") } else { "off".into() });
     let [width, height] = crate::window_size(&settings);
     let fullscreen = crate::fullscreen(&settings);
     eprintln!("[settings] window {width}x{height} points, full screen {} ({})", if fullscreen { "on" } else { "off" }, settings_path.display());
     let saves = Saves::open(&o.app_dir.join("saves"));
     let data = o.data.clone();
+    let maps = paper_maps(&o)?;
     // The game's tables read before the window opens, so a bad folder never opens one.
     let mut play = Some(Play::new(&data, settings, saves, SoundOut::Offline(Vec::new()))?);
     if let Some(p) = play.as_mut() {
-        p.wear_designs(&o.app_dir.join("on-harry"));
-        // Clear Maps: SH Studio's finished pictures of the paper maps, followed as its Maps page saves them.
-        p.follow_clear_maps(crate::clear_maps::studio_folder(), false);
+        p.wear_designs(&o.app_dir.join("on-harry"), &data);
+        p.follow_clear_maps(maps, false);
     }
     let options = WindowOptions {
         title: crate::APP_NAME.into(),
@@ -187,9 +190,34 @@ pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), Strin
         };
         let steps = Steps::new(feel.filter(|_| hand.is_some()));
         let rumble_on = rumble.is_some();
-        Parts { controllers, game: Box::new(Rumbling { play, hand, steps, asks, live, studio_feel, rumble_on }), draw }
+        Parts { controllers, game: Box::new(Rumbling { play, hand, steps, asks, live, profile, rumble_on }), draw }
     });
     Ok((options, make))
+}
+
+/// Clear Maps' finer pictures for the window: made here from the prepared game at its first start (made_maps.rs). Not
+/// kept (the disk full): said in the log, each map's then made as it is read. A map of the prepared game that does not read has nothing
+/// to be drawn from, finer or not, so the player is told, and plays on or chooses their game again (the error: the first
+/// open's window prepares it afresh); a run that asks for its end is never kept waiting.
+/// One of the app's own that did not read since is why a later start makes them again.
+fn paper_maps(o: &Options) -> Result<crate::clear_maps::Source, String> {
+    use crate::made_maps::{FOLDER, Unmade, ready};
+    match ready(&o.app_dir.join(FOLDER), &o.data) {
+        Ok(()) => {}
+        // (The game's own tables do not read: it cannot be played as it is, so nothing is asked here.)
+        Err(Unmade::Tables(e)) => return Err(e),
+        Err(Unmade::Folder(e)) => eprintln!("[clear maps] not kept ({e}): a map without its kept picture is made as it is read"),
+        Err(Unmade::Game(e)) => {
+            eprintln!("[clear maps] not made: {e}");
+            let words = format!(
+                "Part of your prepared game is missing or damaged, so a map can stay empty when you open it. You can play as it is, or choose your Silent Hill game again to build it afresh. Your saves and settings stay as they are.\n\nIf you report it: {e}"
+            );
+            if o.deadline.is_none() && platform::menu::ask("Some of the maps could not be prepared", &words, &["Play", "Choose My Game Again…"], None) == Ok(1) {
+                return Err(e);
+            }
+        }
+    }
+    Ok(crate::clear_maps::Source::made(&o.app_dir, &o.data))
 }
 
 /// Whether the window is asked for bars beside the game's picture: while the readout's row is on (it stands in the
@@ -206,14 +234,14 @@ struct Rumbling {
     steps: Steps,
     /// What the game asks of the window (the title's EXIT, the Graphics & Music page's Display), and the window's say.
     asks: Rc<platform::WindowAsks>,
-    /// SH Studio's saves taken while the game runs; its feel file's text as last read; the rumble on at the start.
+    /// The player's settings, bundled profile and initial rumble setting.
     live: crate::live::Live,
-    studio_feel: Option<String>,
+    profile: Option<String>,
     rumble_on: bool,
 }
 
 impl Rumbling {
-    /// A save from SH Studio, applied from this step (Version 1's rule: a new save taken while the game runs).
+    /// Apply the player's changes from this step.
     fn saved(&mut self, saved: crate::live::Saved) {
         use crate::live::Saved;
         match saved {
@@ -251,11 +279,6 @@ impl Rumbling {
                     eprintln!("[settings] the window's size, its full screen and the game's Options in the file: read at the next start, as the game reads them");
                 }
             }
-            Saved::Feel(text) => {
-                eprintln!("[feel] SH Studio's feel file {}", if text.is_some() { "saved again" } else { "gone: the owner's built in" });
-                self.studio_feel = text;
-                self.new_feel();
-            }
             Saved::Designs(files) => {
                 eprintln!("[on harry] the designs saved again: {} read, worn from his next draw", files.len());
                 self.play.designs_saved(files);
@@ -263,12 +286,19 @@ impl Rumbling {
         }
     }
 
-    /// The feel as SH Studio's feel file and the settings give it now, played from the next step.
+    /// Apply the player's settings over the bundled profile from the next step.
     fn new_feel(&mut self) {
         if !self.rumble_on || self.hand.is_none() {
             return;
         }
-        self.steps.new_feel(Feel::from_studio(self.studio_feel.as_deref(), self.play.settings()));
+        self.steps.new_feel(Feel::from_studio(self.profile.as_deref(), self.play.settings()));
+    }
+}
+
+/// The window goes with its game, however it is closed (Cmd+Q, the red button, the title's EXIT).
+impl Drop for Rumbling {
+    fn drop(&mut self) {
+        self.play.keep_options_at_the_end();
     }
 }
 
@@ -878,8 +908,7 @@ impl Draw for WindowDraw {
             self.renderer.set_brightness_level(two.brightness_level);
             self.renderer.set_black_level(two.black_level);
             self.renderer.set_picture(two.picture);
-            // The Lighting row (Original | Per-pixel) and the Grounding row (Off | Original | Contact) as the Graphics page (or SH Studio's
-            // save) left them, with the file's numbers as SH Studio last saved them, from this picture on.
+            // The Lighting row (Original | Per-pixel) and the Grounding row (Off | Original | Contact) as the Graphics page left them.
             if let Some(file) = two.looks_file.take() {
                 self.looks_file = file;
                 self.game_looks = None;
@@ -933,7 +962,7 @@ impl Draw for WindowDraw {
             let unit = self.asks.as_ref().map_or(0.0, |a| a.scale()) as f32;
             self.renderer.set_readout(self.readout.shown(two.readout, two.readout_side, [width, height], unit, beside, picture.show_at));
             two.readout_no_room = self.readout.no_room();
-            // SH Studio's saves of the fires and of HDR's profiles, from this picture on.
+            // Apply any changes to the fire and HDR settings from this picture on.
             if let Some(flames) = two.flames.take() {
                 self.renderer.set_flames(flames);
             }
@@ -1122,20 +1151,21 @@ fn store_folder() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::env::var_os("TMPDIR")?).parent()?.join("C").join(bundle))
 }
 
-/// The app's version as its bundle carries it: Info.plist's CFBundleShortVersionString, a number (major.minor, e.g.
-/// 1.0, from app/macos/VERSION, written once as the app is made: tools/stamp-version.sh), as major and minor. None
-/// outside a made app or with no version in it.
-fn app_version() -> Option<(u16, u16)> {
+/// The app's version as its bundle carries it: Info.plist's CFBundleShortVersionString, a number of two or three
+/// parts (1.5, 1.5.1; from app/macos/VERSION, written once as the app is made: tools/stamp-version.sh). None outside a
+/// made app or with no version in it.
+fn app_version() -> Option<game::Version> {
     let exe = std::env::current_exe().ok()?;
     let plist = std::fs::read_to_string(exe.parent()?.parent()?.join("Info.plist")).ok()?;
-    let value = plist.split("<key>CFBundleShortVersionString</key>").nth(1)?.split("<string>").nth(1)?.split('<').next()?;
-    let mut parts = value.trim().split('.').map(|p| p.parse::<u16>().ok());
-    let version = match (parts.next(), parts.next(), parts.next()) {
-        (Some(Some(major)), Some(Some(minor)), None) => Some((major, minor)),
-        _ => None,
-    };
-    eprintln!("[app] version {}", version.map_or_else(|| format!("{value:?}: not a number like 1.0, not shown"), |(major, minor)| format!("{major}.{minor}")));
+    let value = version_in(&plist)?;
+    let version = value.parse::<game::Version>().ok();
+    eprintln!("[app] version {}", version.map_or_else(|| format!("{value:?}: not a number like 1.5 or 1.5.1, not shown"), |v| v.to_string()));
     version
+}
+
+/// The version's words in an Info.plist (`app_version`).
+fn version_in(plist: &str) -> Option<&str> {
+    Some(plist.split("<key>CFBundleShortVersionString</key>").nth(1)?.split("<string>").nth(1)?.split('<').next()?.trim())
 }
 
 /// How this Mac's drawing programs were made so far, from the programs file's count of each program's first compile
@@ -1343,6 +1373,91 @@ impl LayerDraw for NoDraw {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window's start, up to the window (none is opened), over the app folder of a player who comes from an app that
+    /// carried the paper maps: the first makes them, the next finds them; the saves and settings.txt stay byte for byte,
+    /// and nothing else is left. In a folder that cannot be written the game starts all the same, the maps made as they
+    /// are read.
+    #[test]
+    #[ignore = "reads a prepared game: REMASTER_DATA=<folder>"]
+    fn an_update_makes_the_maps_and_leaves_the_rest() {
+        let data = PathBuf::from(std::env::var_os("REMASTER_DATA").expect("REMASTER_DATA names a prepared game"));
+        let app_dir = std::env::temp_dir().join(format!("app-window-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&app_dir);
+        std::fs::create_dir_all(app_dir.join("saves")).unwrap();
+        let theirs = [("settings.txt", "window.width=800\ngame.brightness=3\n"), ("saves/save-1.save", "theirs"), ("saves-skipped.txt", "s")];
+        theirs.iter().for_each(|(f, text)| std::fs::write(app_dir.join(f), text).unwrap());
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(&app_dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        let start = |which: &str| {
+            let started = std::time::Instant::now();
+            let o = Options { data: data.clone(), app_dir: app_dir.clone(), deadline: Some(Duration::from_secs(60)) };
+            assert!(opening(o).is_ok(), "{which}");
+            println!("{which}, up to the window: {:.0} ms", started.elapsed().as_secs_f64() * 1e3);
+        };
+        let writable = |yes: bool| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&app_dir, std::fs::Permissions::from_mode(if yes { 0o755 } else { 0o555 })).unwrap();
+        };
+        let maps = app_dir.join(crate::made_maps::FOLDER);
+        writable(false);
+        start("a start in a folder that cannot be written");
+        assert!(!maps.exists() && crate::clear_maps::Source::made(&app_dir, &data).files.is_none());
+        writable(true);
+        start("the first start");
+        assert!(crate::made_maps::is_current(&maps, &data));
+        start("the next start");
+        let one = crate::clear_maps::file(&maps, 1, crate::clear_maps::Kind::Paper).unwrap();
+        std::fs::write(&one, "damaged").unwrap();
+        crate::made_maps::make_again(&maps);
+        start("the start after a kept map did not read");
+        assert!(std::fs::metadata(&one).unwrap().len() > 100_000 && std::fs::read_dir(&maps).unwrap().count() == 48);
+        assert_eq!(names(), [crate::made_maps::FOLDER, "saves", "saves-skipped.txt", "settings.txt"]);
+        theirs.iter().for_each(|(f, text)| assert_eq!(std::fs::read_to_string(app_dir.join(f)).unwrap(), *text, "{f}"));
+        std::fs::remove_dir_all(&app_dir).unwrap();
+    }
+
+    /// The stamp tool and the game agree: the version tools/stamp-version.sh writes into an app's Info.plist (this
+    /// tree's own, and any of two or three parts) is read back by it and by the game in the same words; what is not such
+    /// a number is refused, and the app then carries none. Run on a copy of the tool, so it reads a VERSION of the test's.
+    #[test]
+    fn the_stamped_version_is_read_back() {
+        let root = std::env::temp_dir().join(format!("sh-stamp-version-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (tool, number, contents) = (root.join("tools/stamp-version.sh"), root.join("app/macos/VERSION"), root.join("Game.app/Contents"));
+        for folder in [tool.parent().unwrap(), number.parent().unwrap(), &contents] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(&tool, include_str!("../../tools/stamp-version.sh")).unwrap();
+        let plist = contents.join("Info.plist");
+        // The tool run on the app: what it said, or none when it refused.
+        let run = |check: bool| {
+            let mut sh = std::process::Command::new("sh");
+            sh.arg(&tool).args(check.then_some("--check")).arg(root.join("Game.app"));
+            let out = sh.output().unwrap();
+            out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
+        };
+        let stamp = |words: &str| {
+            std::fs::write(&number, format!("{words}\n")).unwrap();
+            std::fs::write(&plist, include_str!("../macos/Info.plist")).unwrap();
+            run(false)
+        };
+        for words in [include_str!("../macos/VERSION").trim(), "1.0", "1.5", "1.5.1", "1.10.12"] {
+            let said = stamp(words).unwrap_or_else(|| panic!("{words} refused"));
+            assert!(said.starts_with(&format!("{words} (")), "{said}");
+            assert_eq!(run(true), Some(said), "--check says the same");
+            let text = std::fs::read_to_string(&plist).unwrap();
+            assert_eq!(version_in(&text).and_then(|v| v.parse::<game::Version>().ok()).map(|v| v.to_string()).as_deref(), Some(words));
+        }
+        for words in ["", "1", "1.5.", "1.5.1.2", "1.5b", "1.05", "1.5.01", "v1.5"] {
+            assert_eq!(stamp(words), None, "{words:?}");
+            assert_eq!(version_in(&std::fs::read_to_string(&plist).unwrap()), None, "{words:?}: nothing written");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     /// With HDR in use, every setting one switch gives is read with room above white, whatever the screen gives at that
     /// moment (it gives none until a picture has asked for it, and none while HDR is off): the room now 1.0 or 4.0, the

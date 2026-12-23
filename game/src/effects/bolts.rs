@@ -82,6 +82,7 @@ const BOLT_FADE: i32 = 0x80808;
 const BOLT_GREY: i32 = 0xC0C0C0;
 
 /// The heat map: 41 cells a row, 31 rows, 8 pixels square over 320 by 240; a row of 41 above and below that its blur reads.
+/// With Widescreen, as many more columns each side as span the picture (`super::side_cells`).
 const COLUMNS: i32 = 41;
 const ROWS: i32 = 31;
 const CELL: i16 = 8;
@@ -101,9 +102,9 @@ const FLASH: u8 = 3;
 const PIECE_WAITS: [i32; 3] = [0, 819, 1638];
 const PIECE_SIZES: [i32; 3] = [8192, 12288, 10240];
 
-/// A piece's middle's offset from its point: pieces are drawn from the point 24 x 44 texels in (of 48 x 64), a flash from
-/// its middle.
-const PIECE_PIVOT_DOWN: i32 = 12;
+/// How far a piece's middle lies over its point, in its texels: a piece is drawn from its texel 24 across and 44 down
+/// (of 48 x 64; the place's file, Version 1's map7_s03.rs `draw_sprite`), a flash from its middle.
+const PIECE_MIDDLE_OVER: i32 = 44 - 32;
 
 /// One bolt.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -117,7 +118,7 @@ struct Segment {
 /// A bolt: in use, its time left and whole time, the step of its path being built and the most a segment turns from the one
 /// before, its segments built, the first shown and the end of those shown, its segments, their length, the segments the
 /// path's step has lasted, the path's kind, whether it hit Harry, the bone of its caster it goes back to, whether it bursts
-/// at its tip (and has).
+/// at its tip (and has), whether it has had its turn in the bolts' step (it is drawn in its turn alone: `update_bolts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Bolt {
     in_use: bool,
@@ -136,6 +137,7 @@ struct Bolt {
     bone: usize,
     burst_at_tip: bool,
     bursts: i32,
+    drawn: bool,
 }
 
 impl Default for Bolt {
@@ -157,6 +159,7 @@ impl Default for Bolt {
             bone: 0,
             burst_at_tip: false,
             bursts: 0,
+            drawn: false,
         }
     }
 }
@@ -203,6 +206,8 @@ pub struct Burst {
     turn: i32,
     heat: Vec<u8>,
     sparks: Vec<Spark>,
+    /// The heat map's columns added each side (Widescreen, drawing alone: `super::side_cells`), set as it is cleared.
+    side: i32,
 }
 
 /// The fight's bolts and bursts.
@@ -368,7 +373,8 @@ fn bolt_sound(w: &mut World, s: &mut Services<'_>, at: [i32; 3], which: usize) {
     }
 }
 
-/// A bolt free made in use: not yet hit, from its first segment, its path new, no burst; none when all are in use.
+/// A bolt free made in use: not yet hit, from its first segment, its path new, no burst, not drawn before its turn; none
+/// when all are in use.
 fn new_bolt(w: &mut World) -> Option<usize> {
     let i = w.effects.bolts.list.iter().position(|b| !b.in_use)?;
     let b = &mut w.effects.bolts.list[i];
@@ -378,6 +384,7 @@ fn new_bolt(w: &mut World) -> Option<usize> {
     b.path_step = 0;
     b.burst_at_tip = false;
     b.bursts = 0;
+    b.drawn = false;
     Some(i)
 }
 
@@ -847,8 +854,9 @@ fn finished(w: &mut World, i: usize) {
 }
 
 /// The bolts' step: each in use with time left, or not yet faded out to its end, shows its part, bursts at its tip and runs
-/// its rule half, its time running down; else it ends (`finished`). Then the time since Harry's last hit and the bolt sounds'
-/// clocks run on.
+/// its rule half, its time running down; else it ends (`finished`). The game draws a bolt in its turn here: the short bolt an
+/// ending one makes takes a place already passed, so it is first drawn the step after. Then the time since Harry's last hit
+/// and the bolt sounds' clocks run on.
 fn update_bolts(w: &mut World, s: &mut Services<'_>) {
     let dt = w.clock.delta_time;
     for i in 0..w.effects.bolts.list.len() {
@@ -868,6 +876,7 @@ fn update_bolts(w: &mut World, s: &mut Services<'_>) {
             step_bolt(w, s, i);
             let b = &mut w.effects.bolts.list[i];
             b.time_left = b.time_left.wrapping_sub(dt);
+            b.drawn = true;
         } else {
             b.in_use = false;
             finished(w, i);
@@ -944,11 +953,17 @@ fn update_pieces(w: &mut World) {
 
 impl Burst {
     fn cell(&self, row: i32, column: i32) -> u8 {
-        self.heat[((row + 1) * COLUMNS + column) as usize]
+        self.heat[((row + 1) * self.columns() + column) as usize]
     }
 
     fn set_cell(&mut self, row: i32, column: i32, heat: u8) {
-        self.heat[((row + 1) * COLUMNS + column) as usize] = heat;
+        let columns = self.columns();
+        self.heat[((row + 1) * columns + column) as usize] = heat;
+    }
+
+    /// The heat map's columns: the game's 41 and those added each side.
+    fn columns(&self) -> i32 {
+        COLUMNS + 2 * self.side
     }
 }
 
@@ -975,11 +990,11 @@ pub fn reset_burst(w: &mut World) {
 /// Sets the heat map's cell under screen place (`x`, `y`) (from the middle) to `brightness`, rounded to the nearest cell;
 /// nothing off the map or on its top row or left column.
 fn light_cell(burst: &mut Burst, x: i32, y: i32, brightness: i32) {
-    let column = x.wrapping_add(160) as i16;
+    let column = x.wrapping_add(160 + burst.side * CELL as i32) as i16;
     let row = y.wrapping_add(120) as i16;
     let nearest = |v: i16| v.wrapping_add(if v > 0 { 4 } else { -4 }) / CELL;
     let (column, row) = (nearest(column) as i32, nearest(row) as i32);
-    if column > 0 && column < COLUMNS && row > 0 && row < ROWS {
+    if column > 0 && column < burst.columns() && row > 0 && row < ROWS {
         burst.set_cell(row, column, brightness as u8);
     }
 }
@@ -1008,8 +1023,10 @@ pub fn update_burst(w: &mut World) {
 
 /// The heat map cleared, the 100 sparks sent out from the burst's centre, each in a random direction, fully bright.
 fn start_burst(w: &mut World) {
+    let side = super::side_cells(w);
     let burst = &mut w.effects.bolts.burst;
-    burst.heat = vec![0; HEAT_CELLS];
+    burst.side = side;
+    burst.heat = vec![0; HEAT_CELLS + (2 * side * (ROWS + 2)) as usize];
     let mut sparks = Vec::with_capacity(SPARKS);
     for _ in 0..SPARKS {
         let angle = w.random.next_15_bits();
@@ -1045,10 +1062,11 @@ fn move_sparks(w: &mut World) {
 /// only the right and lower neighbours count, at the last only the lower one (the game's sum starts again there).
 fn blur_heat(burst: &mut Burst) {
     for row in 0..ROWS {
-        for column in 0..COLUMNS {
+        let columns = burst.columns();
+        for column in 0..columns {
             let mut sum = burst.cell(row - 1, column) as i32;
             sum = if column == 0 { 0 } else { sum + burst.cell(row, column - 1) as i32 };
-            sum = if column == COLUMNS - 1 { 0 } else { sum + burst.cell(row, column + 1) as i32 };
+            sum = if column == columns - 1 { 0 } else { sum + burst.cell(row, column + 1) as i32 };
             sum += burst.cell(row + 1, column) as i32;
             let heat = (sum >> 2) - 1;
             burst.set_cell(row, column, if heat <= 0 { 0 } else { heat as u8 });
@@ -1088,7 +1106,7 @@ pub fn hand_over(w: &World, frame: &mut scene::Frame) {
         let p = t.apply(end);
         [p[0].wrapping_add(b.x >> 4), p[1], p[2].wrapping_add(b.z >> 4)]
     });
-    for (i, bolt) in b.list.iter().enumerate().filter(|(_, b)| b.in_use) {
+    for (i, bolt) in b.list.iter().enumerate().filter(|(_, b)| b.in_use && b.drawn) {
         let half = mul(bolt.length, q12(0.9));
         let (first, end) = (bolt.first_shown.max(0) as usize, bolt.shown_end.max(0) as usize);
         for k in first + 1..end {
@@ -1125,8 +1143,7 @@ pub fn hand_over(w: &World, frame: &mut scene::Frame) {
             });
         }
     }
-    let rotation = w.view.world_to_view.rotation;
-    let down = [rotation[1][0], rotation[1][1], rotation[1][2]];
+    let across = w.view.across();
     for p in &b.pieces {
         let Some(shown) = p.shown else { continue };
         let row = (p.palette as usize).min(1);
@@ -1136,18 +1153,14 @@ pub fn hand_over(w: &World, frame: &mut scene::Frame) {
         } else {
             (48 * shown as i32, 64 * p.which as i32, 48, 64, BOSS_PIECES[row])
         };
-        let pivot_down = if p.which == FLASH { 0 } else { PIECE_PIVOT_DOWN };
-        let shift = mul(pivot_down, p.scale) as i64;
-        let place = [
-            p.at[0].wrapping_add(((shift * down[0] as i64) >> 8) as i32),
-            p.at[1].wrapping_add(((shift * down[1] as i64) >> 8) as i32),
-            p.at[2].wrapping_add(((shift * down[2] as i64) >> 8) as i32),
-        ];
+        let over = metres_from_256ths(mul(if p.which == FLASH { 0 } else { PIECE_MIDDLE_OVER }, p.scale));
+        let point = place_from_4096ths(p.at);
+        let middle = std::array::from_fn(|k| point[k] - across[k][1] * over);
         let size = [metres_from_256ths(mul(width, p.scale)), metres_from_256ths(mul(height, p.scale))];
         let (l, t, r, b) = (u as f32, v as f32, (u + width) as f32, (v + height) as f32);
         frame.hand_item(Item {
             id: Id::of(PIECE_ID, p.drawn_as as u64),
-            shape: Shape::Sprite { place: place_from_4096ths(place), size, places: [[l, t], [r, t], [l, b], [r, b]], from_corner: false },
+            shape: Shape::Sprite { place: middle, size, places: [[l, t], [r, t], [l, b], [r, b]], from_corner: false },
             picture: picture(name),
             colour: tint_from_bytes([p.brightness.clamp(0, 255) as u8; 3]),
             blend: Blend::Add,
@@ -1195,19 +1208,20 @@ fn hand_over_burst(w: &World, frame: &mut scene::Frame) {
         scene::place_from_256ths(std::array::from_fn(|k| camera.translation[k].wrapping_add(turned[k])))
     };
     for row in 1..ROWS {
-        for column in 1..COLUMNS {
+        for column in 1..burst.columns() {
             let (above_left, above, left, here) = (colour(row - 1, column - 1), colour(row - 1, column), colour(row, column - 1), colour(row, column));
             if above_left == [0; 3] && above == [0; 3] && left == [0; 3] && here == [0; 3] {
                 continue;
             }
-            let (x, y) = (CELL as i32 * column - 168, CELL as i32 * row - 120);
+            let (x, y) = (CELL as i32 * (column - burst.side) - 168, CELL as i32 * row - 120);
             let (x1, y1) = (x + CELL as i32, y + CELL as i32);
-            let (corners, colours) = if (column + row) & 1 != 0 {
+            // (Each square split as the game splits it, whatever columns lie before it.)
+            let (corners, colours) = if (column - burst.side + row) & 1 != 0 {
                 ([corner(x, y), corner(x1, y), corner(x, y1), corner(x1, y1)], [above_left, above, left, here])
             } else {
                 ([corner(x1, y), corner(x, y), corner(x1, y1), corner(x, y1)], [above, above_left, here, left])
             };
-            let id = Id::of(crate::effects::ids::BURST, (row * COLUMNS + column) as u64);
+            let id = Id::of(crate::effects::ids::BURST, (row * burst.columns() + column) as u64);
             frame.hand_item(Item { light: Some("boss-halo"), ..untextured(id, corners, colours, Blend::Add) });
         }
     }
@@ -1315,6 +1329,70 @@ mod tests {
         assert_eq!((b.shown_end, b.first_shown), (20, 15));
     }
 
+    /// The segments of bolt `i` handed over this step.
+    fn segments_drawn(w: &World, i: usize) -> usize {
+        let mut frame = scene::Frame::default();
+        hand_over(w, &mut frame);
+        (0..=MOST_SEGMENTS).filter(|k| frame.items.iter().any(|item| item.id == Id::of(BOLT_ID, (i * 30 + k) as u64))).count()
+    }
+
+    /// A bolt to a point ends: the short bolt back to the caster's hand takes its place in the list, already passed that
+    /// step, and is not drawn in it; from its own first turn it grows from nothing.
+    #[test]
+    fn the_short_bolt_back_is_first_drawn_in_its_own_turn() {
+        let mut w = bolt_world();
+        w.clock.delta_time = 136;
+        let mut boss = crate::chars::KindModel::default();
+        boss.kind = 36;
+        w.chars.models.kinds.push(boss);
+        with_services(Path::new("/nonexistent"), |s| {
+            set_up_incubator(&mut w, s, [0; 3], 36);
+            w.effects.bolts.pictures_in = true;
+            bolt_to(&mut w, s, [q12(4.0), -4096, q12(4.0)], 2);
+            let mut most = 0;
+            while w.effects.bolts.list[0].path == TO_END {
+                update_boss(&mut w, s);
+                if w.effects.bolts.list[0].path == TO_END {
+                    most = most.max(segments_drawn(&w, 0));
+                }
+            }
+            assert!(most > 0, "the bolt itself is drawn");
+            let b = &w.effects.bolts.list[0];
+            assert_eq!((b.in_use, b.path, b.segments), (true, SHORT, 25));
+            assert_eq!(segments_drawn(&w, 0), 0, "made this step: not drawn yet");
+            let mut drawn = Vec::new();
+            for _ in 0..4 {
+                update_boss(&mut w, s);
+                drawn.push(segments_drawn(&w, 0));
+            }
+            assert!(drawn[0] == 0 && drawn[3] > 0 && drawn.is_sorted(), "it grows from nothing: {drawn:?}");
+        });
+    }
+
+    /// In a wide picture the shock's map goes on past the game's 41 columns: a spark past the old edge lights a cell there,
+    /// and the middle is the game's own map, cell for cell, while the light stays clear of that edge.
+    #[test]
+    fn a_wide_picture_shows_the_shock_past_the_map() {
+        let run = |side: i32, places: &[(i32, i32)]| {
+            let mut burst = Burst { side, heat: vec![0; HEAT_CELLS + (2 * side * (ROWS + 2)) as usize], ..Burst::default() };
+            for step in 0..40 {
+                for &(x, y) in places {
+                    light_cell(&mut burst, x + step % 9, y, 255);
+                }
+                blur_heat(&mut burst);
+            }
+            burst
+        };
+        for side in [3, 6, 9, 17] {
+            let (game, wide) = (run(0, &[(-40, 0), (60, 30)]), run(side, &[(-40, 0), (60, 30)]));
+            for (row, column) in (0..ROWS).flat_map(|r| (0..COLUMNS).map(move |c| (r, c))) {
+                assert_eq!(wide.cell(row, column + side), game.cell(row, column), "{side}: {row} {column}");
+            }
+            let (game, wide) = (run(0, &[(-180, 0)]), run(side, &[(-180, 0)]));
+            assert!(game.heat.iter().all(|h| *h == 0) && wide.heat.iter().any(|h| *h > 60), "{side}");
+        }
+    }
+
     /// The heat map blurs a lit cell into its neighbours; the shock sets the burst going and 1.5 seconds later it ends.
     #[test]
     fn heat_blurs_and_the_burst_ends() {
@@ -1349,6 +1427,35 @@ mod tests {
         }
         run_piece(&mut p, 2);
         assert!(p.done);
+    }
+
+    /// A piece hangs from its point as the game draws it: 44 of its 64 texels over the point and 20 under it, each a
+    /// 256th of a metre times its size; a flash lies around its point.
+    #[test]
+    fn a_piece_stands_over_its_point() {
+        let mut w = bolt_world();
+        w.effects.bolts.pictures_in = true;
+        let at = [q12(60.0), q12(-1.0), q12(-60.0)];
+        spawn_flash(&mut w, at, 0, 0, q12(2.5));
+        w.effects.bolts.pieces.push(Piece { which: 0, ..w.effects.bolts.pieces[0].clone() });
+        for p in &mut w.effects.bolts.pieces {
+            (p.spawned, p.shown, p.scale) = (false, Some(0), q12(2.5));
+        }
+        w.effects.bolts.shown = Some(w.clock.ticks);
+        // A level camera 4 m before it.
+        w.view.set_camera(Transform { rotation: [[4096, 0, 0], [0, 4096, 0], [0, 0, 4096]], translation: [60 * 256, -256, -64 * 256] });
+        let mut frame = scene::Frame::default();
+        hand_over(&w, &mut frame);
+        let sprites: Vec<([f32; 3], [f32; 2])> =
+            frame.items.iter().filter_map(|i| if let Shape::Sprite { place, size, .. } = i.shape { Some((place, size)) } else { None }).collect();
+        assert_eq!(sprites.len(), 2);
+        // On the screen, in lines: a world height taken at 3822 of 4096, 224 over the depth.
+        let line = |y: f32| (y + 1.0) * 3822.0 / 4096.0 * 224.0 / 4.0;
+        let texel = 2.5 / 256.0 * 224.0 / 4.0;
+        for ((place, size), middle) in sprites.into_iter().zip([0.0, -12.0]) {
+            assert!((line(place[1]) - middle * texel).abs() < 0.02, "{place:?}: its middle {middle} texels from its point");
+            assert!((place[0] - 60.0).abs() < 1e-4 && (size[1] - 64.0 * 2.5 / 256.0).abs() < 1e-4);
+        }
     }
 
     /// A piece keeps its id from step to step while pieces before it in the list go (the drawing blends each id from its

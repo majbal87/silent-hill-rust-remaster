@@ -19,7 +19,7 @@ https://github.com/majbal87/silent-hill-rust-remaster. That page is its home.
 - **The libraries** the app is built from keep their own licences. Their notices are in `tools/licences/` and
   `app/macos/licences/`.
 - **Silent Hill** is Konami's: the game, its name and everything on its disc. The few things here that come from the
-  game (the redrawn paper maps, the flashlight and the radio in `app/inside/`, and the icon) stay Konami's. No copyright
+  game (the icon, made from its title picture, and the pictures of the game in the guides) stay Konami's. No copyright
   is claimed on them and no licence is given for them.
 
 ## The licence

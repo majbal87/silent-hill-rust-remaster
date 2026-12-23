@@ -13,8 +13,8 @@
 //! Keeping the saves needs no second question. The first question says where the kept saves stay (`question`).
 //!
 //! What goes (`remove_all`, in that order): the app folder (`~/Library/Application Support/<APP_NAME>`, or the one given
-//! with --app-dir: the prepared game in `data/`, the saves, `settings.txt`, the player's answers to the saves question,
-//! Harry's designs' copies), whole, or with Keep Saves all in it but the saves folder and the settings.txt beside it
+//! with --app-dir: the prepared game in `data/`, the paper maps' finer pictures made from it in `clear-maps/`, the
+//! saves, `settings.txt`, the player's answers to the saves question, Harry's designs' copies), whole, or with Keep Saves all in it but the saves folder and the settings.txt beside it
 //! (`KEPT`: the extras unlocked live there, and a later install, or Bring Saves from a settings.txt beside a folder named
 //! saves, saves_import.rs, finds both); the Mac's store of the app's compiled graphics programs (the user's cache folder
 //! under the app's bundle id, `prepared.txt` with it); the other places the Mac keeps for an app by its id if they
@@ -402,6 +402,7 @@ mod tests {
                 (mac.app_dir.join("saves-skipped.txt"), b"skip"),
                 (mac.app_dir.join("running.lock"), b"123"),
                 (mac.app_dir.join("on-harry/lamp/item.txt"), b"h"),
+                (mac.app_dir.join("clear-maps/school-1f-fog.paper.png"), b"m"),
                 (mac.cache.join(ID).join("com.apple.metal/functions.data"), b"m"),
                 (mac.cache.join(ID).join("prepared.txt"), b"p"),
                 (mac.home.join("Library/Caches").join(ID).join("c"), b"c"),

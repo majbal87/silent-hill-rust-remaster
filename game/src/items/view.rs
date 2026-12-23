@@ -174,6 +174,19 @@ pub fn mesh_of(w: &World, item: u8) -> MeshName {
     model_of_file(w, picked_up::model_file(item), 0)
 }
 
+/// The models the item view shows when the inventory screen opens (Harry's items, or after an ending the results')
+/// read for the drawing with the status screen's load before it (Version 1 shows each from the map's item set, the
+/// file it reads there; ours shows each by its picked-up model, `mesh_of`, which no read of the game's brings): on the
+/// card by the step the screen first shows them, never popping in. The flashlight's own model (a feature, made in
+/// memory) is no file's.
+pub fn read_shown_models(w: &World, s: &mut Services<'_>) {
+    for item in crate::screens::inventory::items_ahead(w) {
+        if crate::chars::on_harry::item_view_mesh(w, item).is_none() {
+            s.loads.ask_drawing(model_of_file(w, picked_up::model_file(item), 0).as_str());
+        }
+    }
+}
+
 /// Model `model` of the items' model file `file` (`meshes/<FOLDER>-<NAME>.<model>`, map/meshes.rs).
 pub fn model_of_file(w: &World, file: i32, model: usize) -> MeshName {
     let name = usize::try_from(file).ok().and_then(|n| w.data.files.get(n)).map_or_else(

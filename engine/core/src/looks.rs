@@ -347,6 +347,12 @@ impl Looks {
         self.general.any() || self.places.iter().any(|(p, _)| self.at(p).any())
     }
 
+    /// Some place, or the whole game, has the baked grounding on.
+    pub fn grounds(&self) -> bool {
+        let on = |l: &Look| l.grounding && !l.reference;
+        on(&self.general) || self.places.iter().any(|(p, _)| on(&self.at(p)))
+    }
+
     /// The looks of the game he plays, by the Graphics page's two rows of them (engine::picture `lighting`, `light_way`
     /// and `grounding`): with `lighting` (Per-pixel; the owner, Nov 20) the lighting with its own behaviour (the
     /// `lighting.` keys) and the row's way; with `grounding` (the owner, Nov 22: "the grounding effects in the game...

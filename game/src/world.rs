@@ -25,6 +25,35 @@ pub enum ProgramsMade {
     OnThisMac,
 }
 
+/// The app's version, a number of two or three parts: 1.5, or 1.5.1 (the owner, Dec 21). Read from its words and shown
+/// in the same words. In order the third part comes after the version without one: 1.5, 1.5.1, 1.6.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    pub major: u16,
+    pub minor: u16,
+    pub patch: Option<u16>,
+}
+
+impl std::str::FromStr for Version {
+    type Err = ();
+
+    fn from_str(words: &str) -> Result<Version, ()> {
+        let parts = words.split('.').map(|p| p.parse().map_err(|_| ())).collect::<Result<Vec<u16>, ()>>()?;
+        match parts[..] {
+            [major, minor] => Ok(Version { major, minor, patch: None }),
+            [major, minor, patch] => Ok(Version { major, minor, patch: Some(patch) }),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)?;
+        self.patch.map_or(Ok(()), |patch| write!(f, ".{patch}"))
+    }
+}
+
 #[derive(Default)]
 pub struct World {
     pub clock: Clock,
@@ -58,9 +87,9 @@ pub struct World {
     pub preparing: Option<(u32, u32)>,
     /// That preparing is a first start's (the window's say): the title's second line, "First start only".
     pub preparing_first: bool,
-    /// The app's version (the window's say, from its bundle: a number, major and minor, e.g. 1.0): the title shows it
+    /// The app's version (the window's say, from its bundle: a number, e.g. 1.5 or 1.5.1): the title shows it
     /// small in its bottom-left corner. None: not known (a program run outside a made app; a headless run).
-    pub version: Option<(u16, u16)>,
+    pub version: Option<Version>,
     /// How this Mac's drawing programs were made so far (the window's say, from the programs file's count of its
     /// stages): the title's corner and the line under its preparing bar say it. None: not known yet (a headless run).
     pub programs_made: Option<ProgramsMade>,
@@ -177,6 +206,21 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A version of two or three parts is read and shown in the same words; anything else is no version. In order:
+    /// 1.5, 1.5.1, 1.6 (and 1.10 after 1.9: numbers, not words).
+    #[test]
+    fn a_version_has_two_or_three_parts() {
+        let read = |words: &str| words.parse::<Version>().ok();
+        for words in ["1.0", "1.5", "1.5.1", "1.6", "1.10", "12.0.34"] {
+            assert_eq!(read(words).map(|v| v.to_string()).as_deref(), Some(words));
+        }
+        for words in ["", "1", "1.", ".5", "1.5.", "1..1", "1.5.1.2", "1.5b", "1.5-1", "v1.5", "1.5 .1", "1.70000"] {
+            assert_eq!(read(words), None, "{words:?}");
+        }
+        let order = ["0.9", "1.0", "1.5", "1.5.1", "1.5.2", "1.5.10", "1.6", "1.9", "1.10", "2.0"].map(|words| read(words).unwrap());
+        assert!(order.is_sorted_by(|a, b| a < b), "{order:?}");
+    }
 
     /// World::default() holds every system of part 2 as its own named field.
     #[test]

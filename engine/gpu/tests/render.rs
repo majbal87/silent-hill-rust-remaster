@@ -291,6 +291,38 @@ fn the_depth_buffer_decides_what_is_in_front_whatever_the_order() {
     }
 }
 
+/// A face the disc gives no material (no picture) shows nothing and hides nothing, a room's or a map model's: the wall
+/// behind it is seen whole, as the game shows it (the floor the shop's katana was built on lies over the room's mats).
+#[test]
+fn a_face_with_no_material_shows_nothing_and_hides_nothing() {
+    let mut r = with_colours();
+    let (w, h) = (64, 48);
+    let two = [square(facing(0.0, 0.0, 1.0, 40.0), 0), square(facing(0.0, 0.0, 0.0, 40.0), 1)];
+    let m = mesh(&two, vec![material("pictures3d/red", Blend::Opaque, false), material("", Blend::Opaque, false)], 128);
+    add_mesh(&mut r, "meshes/wall-and-bare", &m);
+    let room = engine::scene::Room { id: Id(1), mesh: MeshName::new("meshes/wall-and-bare"), world: at(0.0, 0.0, 30.0), groups: vec![0] };
+    for (what, f) in [("a room", Frame { rooms: vec![room], ..frame(Vec::new()) }), ("a model", frame(vec![model(2, "meshes/wall-and-bare", at(0.0, 0.0, 30.0))]))] {
+        let d = draw(&mut r, &f, None, w, h, SRGB);
+        assert!((0..w).all(|x| (0..h).all(|y| d.rgb(x, y) == RED)), "{what}: the wall behind the bare face");
+    }
+    // A solid thing with no material stays, white, in a room's one mesh with the faces that go: the levers of the
+    // drawbridge's panel. (A box of 4 m before the wall, its six sides turned outwards.)
+    let side = |a: usize, b: usize, c: usize, d: usize| {
+        let at = |n: usize| [if n & 1 == 0 { -2.0 } else { 2.0 }, if n & 2 == 0 { -2.0 } else { 2.0 }, if n & 4 == 0 { -6.0 } else { -2.0 }];
+        square([at(a), at(b), at(c), at(d)], 1)
+    };
+    let mut both = vec![square(facing(0.0, 0.0, 1.0, 40.0), 0), square(facing(0.0, 0.0, 0.0, 40.0), 1)];
+    both.extend([side(0, 1, 2, 3), side(5, 4, 7, 6), side(4, 0, 6, 2), side(1, 5, 3, 7), side(4, 5, 0, 1), side(2, 3, 6, 7)]);
+    let (bare, wall) = (material("", Blend::Opaque, false), material("pictures3d/red", Blend::Opaque, false));
+    let mut m = mesh(&both, vec![wall, bare], 128);
+    // (Its six sides one part, as the disc's faces of one material are.)
+    m.parts.truncate(3);
+    m.parts[2].count = 6 * 6;
+    add_mesh(&mut r, "meshes/panel-and-lever", &m);
+    let d = draw(&mut r, &frame(vec![model(3, "meshes/panel-and-lever", at(0.0, 0.0, 30.0))]), None, w, h, SRGB);
+    assert!(d.rgb(w / 2, h / 2).iter().all(|&c| c > RED[0] * 0.5), "a solid thing with no material is seen: {:?}", d.rgb(w / 2, h / 2));
+}
+
 /// Faces of two things in one plane follow the game's drawing order (renderer.rs `InPlane`): of one layer, the thing
 /// handed over first is seen, whichever is a tenth of a millimetre behind; of two layers, the nearer layer's (a mesh
 /// part's `behind`), whichever is handed over first.
@@ -562,6 +594,140 @@ fn a_twisted_quad_is_kept_or_dropped_whole() {
     assert!((0..w).all(|x| (0..h).all(|y| d.rgb(x, y) == BLACK)), "a quad with both halves turned away is dropped whole");
 }
 
+/// A quad folded flat on itself: its fourth corner on the first one's side of the edge its halves share, so the second
+/// half (2-1-3) lies on the first (0-1-2) in one plane at one depth. The game hands it over as one quad and its second
+/// half is drawn after its first, so the second is seen wherever they lie on each other: from either side, turned any
+/// way, near and far, by the depth's rounding or against it. And a face the game draws after the quad (a stack's step
+/// over it) still covers both halves.
+#[test]
+fn a_quad_folded_flat_on_itself_shows_its_second_half() {
+    let mut r = with_colours();
+    // Red where the first half is, green where the second is, their edge between them.
+    add_picture(&mut r, "pictures3d/red-green", &picture(2, 1, &[[255, 0, 0, 255], [0, 255, 0, 255]]));
+    let corners = [[-0.8, 0.0, 0.0], [0.0, -0.5, 0.0], [0.0, 0.5, 0.0], [-0.5, 0.0, 0.0f32]];
+    let mut m = Mesh { materials: vec![material("pictures3d/red-green", Blend::Opaque, false), material("pictures3d/blue", Blend::Opaque, false)], ..Mesh::default() };
+    let mut quad = |corners: [[f32; 3]; 4], across: [f32; 4], stack: u8, material: u32| {
+        let first = m.positions.len() as u32 / 3;
+        for (c, u) in corners.iter().zip(across) {
+            m.positions.extend_from_slice(c);
+            m.normals.extend_from_slice(&[0.0, 0.0, -1.0]);
+            m.places.extend_from_slice(&[u, 0.5]);
+            m.colours.extend_from_slice(&[128, 128, 128, 255]);
+            m.bones.push(0);
+            m.stacks.push(stack);
+        }
+        m.parts.push(MeshPart { material, first: m.indices.len() as u32, count: 6, group: 0, behind: 0 });
+        m.indices.extend([0, 1, 2, 2, 1, 3].map(|k| first + k));
+    };
+    quad(corners, [0.0, 1.0, 1.0, 2.0], 0, 0);
+    add_mesh(&mut r, "meshes/folded", &m.clone());
+    // The same with a face lying over its far end, both ways round (each is seen from its own side only).
+    let mut quad = |corners: [[f32; 3]; 4]| {
+        let first = m.positions.len() as u32 / 3;
+        for c in corners {
+            m.positions.extend_from_slice(&c);
+            m.normals.extend_from_slice(&[0.0, 0.0, -1.0]);
+            m.places.extend_from_slice(&[0.0, 0.5]);
+            m.colours.extend_from_slice(&[128, 128, 128, 255]);
+            m.bones.push(0);
+            m.stacks.push(1);
+        }
+        m.parts.push(MeshPart { material: 1, first: m.indices.len() as u32, count: 6, group: 0, behind: 0 });
+        m.indices.extend([0, 1, 2, 2, 1, 3].map(|k| first + k));
+    };
+    let over = [[-0.55, -0.3, 0.0], [-0.2, -0.3, 0.0], [-0.55, 0.3, 0.0], [-0.2, 0.3, 0.0f32]];
+    quad(over);
+    quad([over[1], over[0], over[3], over[2]]);
+    add_mesh(&mut r, "meshes/folded-covered", &m);
+
+    let (w, h) = (256, 192);
+    let mut looked = 0;
+    for (n, (turn, far)) in [(0.0, 2.0), (0.5, 3.0), (-1.1, 5.0), (3.4, 4.0), (2.6, 9.0), (0.9, 17.0), (4.1, 23.0)].into_iter().enumerate() {
+        let world = Transform { rotation: about_y(turn), ..at(0.3, 0.1 * n as f32 - 0.2, far) };
+        let seen = |p: [f32; 3]| pixel_of(std::array::from_fn(|i| world.rotation[i][0] * p[0] + world.rotation[i][1] * p[1] + world.rotation[i][2] * p[2] + world.translation[i]), w, h);
+        let folded = draw(&mut r, &frame(vec![model(1, "meshes/folded", world)]), None, w, h, SRGB);
+        let covered = draw(&mut r, &frame(vec![model(1, "meshes/folded-covered", world)]), None, w, h, SRGB);
+        for i in 1..20 {
+            for j in 1..20 {
+                // Places inside the second half, its edges left out by a pixel at this distance.
+                let (a, b) = (i as f32 / 20.0, j as f32 / 20.0);
+                let p = [-0.5 * a, (1.0 - a) * (b - 0.5), 0.0];
+                if a.min((1.0 - a) * b.min(1.0 - b)) < 0.012 * far {
+                    continue;
+                }
+                let (x, y) = seen(p);
+                assert_eq!(folded.rgb(x, y), GREEN, "turned {turn}, {far} m: the second half at ({x}, {y})");
+                looked += 1;
+                if p[0] < -0.2 - 0.012 * far && p[1].abs() < 0.3 - 0.012 * far {
+                    assert_eq!(covered.rgb(x, y), BLUE, "turned {turn}, {far} m: the face over the quad at ({x}, {y})");
+                }
+            }
+        }
+    }
+    assert!(looked > 300, "{looked} places looked at");
+}
+
+/// Where the rules for faces in one plane meet (docs/notes/coplanar-faces.md, "Where they meet"; the dark school's
+/// washbasin is both): a face folded flat on itself with a mark over it. A mark folded as its surface is, in its plane, is
+/// seen over both the surface's halves, its own second half over its first; a mark at a slant, which the marks' rule draws
+/// over the surface, is seen whole where the surface's second half leans out the most, by its fourth corner.
+#[test]
+fn a_mark_over_a_folded_face_covers_both_its_halves() {
+    let mut r = with_colours();
+    add_picture(&mut r, "pictures3d/red-green", &picture(2, 1, &[[255, 0, 0, 255], [0, 255, 0, 255]]));
+    let folded = [[-0.8, 0.0, 0.0], [0.0, -0.5, 0.0], [0.0, 0.5, 0.0], [-0.5, 0.0, 0.0f32]];
+    // A square leaning on it round its fourth corner: one side half a millimetre before its plane, the other behind.
+    let (off, half) = (0.0005, 0.08);
+    let leaning = [[-0.5 - half, -half, -off], [-0.5 + half, -half, off], [-0.5 - half, half, -off], [-0.5 + half, half, off]];
+    for (name, corners, across, colour, stack) in [("in-plane", folded, [0.0, 1.0, 1.0, 2.0], "red-green", 1), ("leaning", leaning, [0.0; 4], "blue", 0)] {
+        let mut m = Mesh { materials: vec![material("pictures3d/white", Blend::Opaque, false), material(&format!("pictures3d/{colour}"), Blend::Opaque, true)], ..Mesh::default() };
+        for (n, (corners, across, stack, behind)) in [(folded, [0.0; 4], 0, 4), (corners, across, stack, 0)].into_iter().enumerate() {
+            let first = n as u32 * 4;
+            for (c, u) in corners.iter().zip(across) {
+                m.positions.extend_from_slice(c);
+                m.normals.extend_from_slice(&[0.0, 0.0, -1.0]);
+                m.places.extend_from_slice(&[u, 0.5]);
+                m.colours.extend_from_slice(&[128, 128, 128, 255]);
+                m.bones.push(0);
+                m.stacks.push(stack);
+            }
+            m.indices.extend([0, 1, 2, 2, 1, 3].map(|k| first + k));
+            m.parts.push(MeshPart { material: n as u32, first: n as u32 * 6, count: 6, group: 0, behind });
+        }
+        add_mesh(&mut r, &format!("meshes/{name}"), &m);
+    }
+    let (w, h) = (256, 192);
+    let mut looked = [0, 0];
+    for (n, (turn, far)) in [(0.0, 1.5), (0.5, 2.0), (-0.9, 3.0), (0.8, 5.0), (-0.4, 9.0), (3.4, 2.0), (2.6, 4.0)].into_iter().enumerate() {
+        let world = Transform { rotation: about_y(turn), ..at(0.3, 0.1 * n as f32 - 0.2, far) };
+        let seen = |p: [f32; 3]| pixel_of(std::array::from_fn(|i| world.rotation[i][0] * p[0] + world.rotation[i][1] * p[1] + world.rotation[i][2] * p[2] + world.translation[i]), w, h);
+        let [in_plane, leaning] = ["in-plane", "leaning"].map(|name| draw(&mut r, &frame(vec![model(1, &format!("meshes/{name}"), world)]), None, w, h, SRGB));
+        for i in 1..40 {
+            for j in 1..40 {
+                let p = [-0.8 * i as f32 / 40.0, j as f32 / 40.0 - 0.5, 0.0];
+                // How far inside the first half, the second and the leaning square (its own sides), a pixel left out at each edge.
+                let edge = 0.012 * far;
+                let inside = |tip: f32| (0.5 * (1.0 - p[0] / tip) - p[1].abs()).min(-p[0]);
+                let (first, second) = (inside(-0.8), inside(-0.5));
+                let (x, y) = seen(p);
+                if second > edge {
+                    assert_eq!(in_plane.rgb(x, y), GREEN, "turned {turn}, {far} m: the mark's second half at ({x}, {y})");
+                    looked[0] += 1;
+                } else if first > edge && second < -edge {
+                    assert_eq!(in_plane.rgb(x, y), RED, "turned {turn}, {far} m: the mark's first half at ({x}, {y})");
+                    looked[0] += 1;
+                }
+                // (Seen from its own side alone.)
+                if turn.abs() < 1.5 && (half - (p[0] + 0.5).abs()).min(half - p[1].abs()) > edge {
+                    assert_eq!(leaning.rgb(x, y), BLUE, "turned {turn}, {far} m: the leaning mark at ({x}, {y})");
+                    looked[1] += 1;
+                }
+            }
+        }
+    }
+    assert!(looked[0] > 1000 && looked[1] > 40, "{looked:?} places looked at");
+}
+
 #[test]
 fn a_triangle_kept_as_a_quad_faces_by_its_triangle_alone() {
     // The game keeps many triangles as quads with a corner repeated (the school toilet's wall by its door, Nov 21): the
@@ -735,6 +901,147 @@ fn an_effect_within_the_games_unit_of_a_face_lies_on_it() {
     assert!(close(d.rgb(x, y), [in_light(64.0); 3], 0.004), "the pool a unit behind, on the wall: {:?}", d.rgb(x, y));
     let (x, y) = pixel_of([1.0, 0.0, 5.0], w, h);
     assert!(close(d.rgb(x, y), [in_light(128.0); 3], 0.002), "the pool two units behind, hidden: {:?}", d.rgb(x, y));
+}
+
+/// The pool on a patch: `wall` (grey 200) with `on` lying on it, each face by its corners, its picture, its place in the
+/// game's order and whether the game flags it see-through (a mark); every quad as the converter writes it.
+fn wall_with(on: &[([[f32; 3]; 4], &str, u8, bool)]) -> Mesh {
+    let mut m = Mesh::default();
+    let wall = (facing(0.0, 0.0, 0.0, 9.0), "wall", 4, false);
+    for (n, (corners, colour, behind, mark)) in std::iter::once(&wall).chain(on).enumerate() {
+        m.materials.push(material(&format!("pictures3d/{colour}"), if *mark { Blend::Add } else { Blend::Opaque }, *mark));
+        let first = n as u32 * 4;
+        for c in corners {
+            m.positions.extend_from_slice(c);
+            m.normals.extend_from_slice(&[0.0, 0.0, -1.0]);
+            m.places.extend_from_slice(&[0.5, 0.5]);
+            m.colours.extend_from_slice(&[128, 128, 128, 255]);
+            m.bones.push(0);
+        }
+        m.indices.extend([0, 1, 2, 2, 1, 3].map(|k| first + k));
+        m.parts.push(MeshPart { material: n as u32, first: n as u32 * 6, count: 6, group: 0, behind: *behind });
+    }
+    m
+}
+
+/// An effect lying on a face drawn nearer than it lies is drawn over it (renderer.rs `effect_on`): a killed creature's
+/// blood on the resort's patch of earth (RSRFFFD part 129), a mark a little under its ground at one end and over it at the
+/// other, drawn nearer whole. Left in the ground's plane the pool was hidden under the patch. A pool half on the patch and
+/// half on the open ground is seen whole, its three passes together (the ground less the colours' 64), from every side
+/// and distance, on a room's patch and on a model's; so is one on a face laid flat under the surface (the school's floor
+/// pieces), and one lying as deep as such a face does. What stands 4 cm before the pool is seen whole over it; and with no
+/// pool the patch is as it was.
+#[test]
+fn an_effect_on_a_raised_mark_is_seen_over_it() {
+    const UNIT: f32 = 1.0 / 256.0;
+    let mut r = with_colours();
+    for (name, p) in [("wall", solid(200, 200, 200)), ("patch", see_through(160, 160, 160)), ("board", solid(160, 160, 160)), ("dim", see_through(64, 64, 64))] {
+        add_picture(&mut r, &format!("pictures3d/{name}"), &p);
+    }
+    // The patch: its left edge a unit and a half under the wall, its right as far over it.
+    let slant = 1.5 * UNIT;
+    let patch = [[-0.4, -0.4, slant], [0.4, -0.4, -slant], [-0.4, 0.4, slant], [0.4, 0.4, -slant]];
+    for (name, on) in [
+        ("patch", [(patch, "patch", 0, true)]),
+        ("laid", [(facing(0.0, 0.0, UNIT, 0.4), "board", 2, false)]),
+        ("deep", [(facing(0.0, 0.0, 3.0 * UNIT, 0.4), "board", 2, false)]),
+    ] {
+        add_mesh(&mut r, &format!("meshes/{name}"), &wall_with(&on));
+    }
+    let post = coloured_square(&mut r, "red", 0.04);
+    let (w, h) = (256, 192);
+    let mut looked = 0;
+    for (n, (turn, far)) in [(0.0, 1.5), (0.6, 2.0), (-0.9, 2.5), (1.2, 3.0), (-1.3, 4.0), (0.3, 8.0), (1.0, 5.0)].into_iter().enumerate() {
+        let world = Transform { rotation: about_y(turn), ..at(0.1, 0.05 * n as f32 - 0.1, far) };
+        let place = |p: [f32; 3]| world.apply(p);
+        for (name, depth, in_room) in [("patch", 0.0, true), ("patch", 0.0, false), ("laid", 0.0, true), ("deep", 3.0 * UNIT, true)] {
+            // (The pool to the right of the patch's middle, from 0.6 of the way over it out onto the wall.)
+            let shape = Shape::Decal { corners: facing(0.4, 0.0, depth, 0.5).map(place), places: [[0.0; 2]; 4] };
+            let pool: Vec<Item> = [Blend::Subtract, Blend::Subtract, Blend::Add]
+                .into_iter()
+                .enumerate()
+                .map(|(k, blend)| Item { id: Id(10 + k as u64), picture: PictureName::new("pictures3d/dim"), blend, ..plain_item(shape) })
+                .collect();
+            // (Two things 4 cm before it: one over the patch, one over the wall.)
+            let posts = [0.2, 0.7].map(|x| Transform { translation: place([x, 0.0, -0.04]), ..world });
+            let mut f = frame(posts.iter().enumerate().map(|(k, t)| model(20 + k as u64, &post, *t)).collect());
+            let mesh = MeshName::new(&format!("meshes/{name}"));
+            if in_room {
+                f.rooms.push(engine::scene::Room { id: Id(1), mesh, world, groups: vec![0] });
+            } else {
+                f.models.push(Model { id: Id(1), mesh, world, look: Look::default(), cut: false });
+            }
+            let bare = draw(&mut r, &f, None, w, h, FLOAT);
+            f.items = pool;
+            let d = draw(&mut r, &f, None, w, h, FLOAT);
+            d.save(&format!("pool-on-{name}-{in_room}-{n}"));
+            // (A pixel at each edge, and how far beside its place on the wall what lies a few units off it is seen.)
+            let edge = (0.012 * far + 0.012) / f32::cos(turn);
+            for (i, j) in (0..60).flat_map(|i| (0..40).map(move |j| (i, j))) {
+                let p = [i as f32 * 0.025 - 0.5, j as f32 * 0.03 - 0.6];
+                // How far inside a square round (`x`, 0) a place is (below 0: outside).
+                let inside = |x: f32, half: f32| (half - (p[0] - x).abs()).min(half - p[1].abs());
+                let (on_patch, on_pool, at_post) = (inside(0.0, 0.4), inside(0.4, 0.5), inside(0.2, 0.04).max(inside(0.7, 0.04)));
+                // (A post is seen beside the place it stands before.)
+                if on_patch.abs() < edge || on_pool.abs() < edge || at_post > -(0.16 + edge) {
+                    continue;
+                }
+                let v = place([p[0], p[1], 0.0]);
+                let (x, y) = pixel_of(v, w, h);
+                if v[2] < 0.2 || x >= w || y >= h {
+                    continue;
+                }
+                let ground = if on_patch > 0.0 { 160.0 } else { 200.0 };
+                assert!(close(bare.rgb(x, y), [in_light(ground); 3], 0.004), "{name}, turned {turn}, {far} m: no pool, {p:?}: {:?}", bare.rgb(x, y));
+                let want = if on_pool > 0.0 { ground - 64.0 } else { ground };
+                // (A step of the screen's 255 for the three passes' own roundings.)
+                assert!(close(d.rgb(x, y), [in_light(want); 3], 0.006), "{name} (a room's: {in_room}), turned {turn}, {far} m: at {p:?} {:?}, not {}", d.rgb(x, y), in_light(want));
+                looked += usize::from(on_patch > 0.0 && on_pool > 0.0);
+            }
+            for t in &posts {
+                let (x, y) = pixel_of(t.translation, w, h);
+                assert!(close(d.rgb(x, y), bare.rgb(x, y), 0.002) && d.rgb(x, y)[0] > 0.5, "{name}, turned {turn}, {far} m: what stands before the pool: {:?}", d.rgb(x, y));
+            }
+        }
+    }
+    assert!(looked > 1500, "{looked} places looked at");
+}
+
+/// A light drawn by the game's order alone (`Frame::hand_item_in_order`) that lies on a face drawn nearer than it lies
+/// keeps the place of the order its own depth gives it, as scene.wgsl `vs_scene` works it out: being drawn nearer with
+/// that face is the card's depth's matter alone. So every opaque face the game draws after it is in the order's picture
+/// (renderer.rs `Scratch::order_floor`): with the floor worked out by the depth drawn nearer, a post the game draws a few
+/// steps after the light was left out of it, and the light laid where the game's order hides it.
+#[test]
+fn a_light_in_order_on_a_raised_face_keeps_its_own_place() {
+    const UNIT: f32 = 1.0 / 256.0;
+    let mut r = with_colours();
+    for (name, p) in [("wall", solid(200, 200, 200)), ("board", solid(160, 160, 160))] {
+        add_picture(&mut r, &format!("pictures3d/{name}"), &p);
+    }
+    let deep = 3.0 * UNIT;
+    add_mesh(&mut r, "meshes/deep", &wall_with(&[(facing(0.0, 0.0, deep, 0.4), "board", 2, false)]));
+    let post = coloured_square(&mut r, "red", 0.02);
+    // (Seen nearly along it, the eye 10 cm before its plane: the light is drawn a tenth nearer than it lies, 16 cm at its
+    // far end, the left one.)
+    let world = Transform { rotation: about_y(1.5), ..at(0.0, 0.0, 1.5) };
+    let corners = facing(0.4, 0.0, deep, 0.5).map(|p| world.apply(p));
+    let far = corners.iter().map(|c| c[2]).fold(f32::NEG_INFINITY, f32::max);
+    // The post behind the ground there, its place a step or two of the order (3 cm each) after the light's far end's.
+    let (on, depth) = (world.apply([0.1, 0.0, deep]), far - 0.04);
+    let stands = at(on[0] * depth / on[2], on[1] * depth / on[2], depth);
+    let mut f = frame(vec![model(20, &post, stands)]);
+    f.rooms.push(engine::scene::Room { id: Id(1), mesh: MeshName::new("meshes/deep"), world, groups: vec![0] });
+    let (w, h) = (512, 384);
+    let (x, y) = pixel_of(stands.translation, w, h);
+    let bare = draw(&mut r, &f, None, w, h, FLOAT);
+    let shape = Shape::Shaded { corners, places: [[0.0; 2]; 4], colours: [[60, 60, 60]; 4] };
+    f.hand_item_in_order(Item { id: Id(10), blend: Blend::Add, ..plain_item(shape) });
+    let lit = draw(&mut r, &f, None, w, h, FLOAT);
+    let above = (x, y - 40);
+    assert_eq!(bare.rgb(x, y), bare.rgb(above.0, above.1), "the ground alone is seen");
+    assert!(lit.rgb(above.0, above.1)[0] > bare.rgb(x, y)[0] + 0.1, "the light on it: {:?}", lit.rgb(above.0, above.1));
+    assert_eq!(lit.rgb(x, y), bare.rgb(x, y), "none where the game draws the post after it");
 }
 
 /// A surface's see-through shape that adds (a room's, a map model's own material) is never added by the game: it draws
@@ -1114,6 +1421,77 @@ fn an_item_handed_as_hdrs_light_alone_is_lifted_and_leaves_the_effects_area() {
     let lit = draw(&mut r, &scene(true), None, 64, 48, FLOAT);
     assert!(lit.rgb(32, 24)[0] > plainly.rgb(32, 24)[0] * 1.5, "{:?} against {:?}", lit.rgb(32, 24), plainly.rgb(32, 24));
     assert_eq!(lit.rgb(2, 2), plainly.rgb(2, 2), "beside the beam");
+    r.set_hdr(None);
+}
+
+/// Dust in the air (`Frame::hand_dust_in_order`: the Twinfeeler's) over a dark place's surfaces: under HDR what it lies
+/// over is lifted as without it, and its own light laid over that as today's picture has it. So sand under the knee is
+/// today's dusted sand, not lifted for the dust's light; a bright surface under it is never darker than without it, nor
+/// brighter by more than white; the faintest dust changes next to nothing (no edge where a cloud ends); and its overlaid
+/// pieces count together. With HDR off it is any added item.
+#[test]
+fn dust_is_not_lifted_by_hdr_nor_what_it_lies_over_dimmed() {
+    use gpu::hdr::HdrOn;
+    let mut r = renderer();
+    if !r.gpu().hdr_planes {
+        return;
+    }
+    for (name, c) in [("pale", [215, 190, 150]), ("sand", [120, 100, 80])] {
+        add_picture(&mut r, &format!("pictures3d/{name}"), &solid(c[0], c[1], c[2]));
+        add_mesh(&mut r, &format!("meshes/{name}"), &mesh(&[square(facing(0.0, 0.0, 0.0, 9.0), 0)], vec![material(&format!("pictures3d/{name}"), Blend::Opaque, false)], 128));
+    }
+    let grey_kind = DrawKind(160);
+    let mut canvas = Canvas::new(Screen { width: 320, height: 224 });
+    let grey = draw2d::Shape::Fill { rect: rect(0, 0, 320, 224), rgb: Rgb { r: 28, g: 28, b: 28 } };
+    canvas.add(Draw { layer: 18, blend: draw2d::Blend::Add, dither: true, kind: grey_kind, shape: grey });
+    canvas.grey = Some(grey_kind);
+    // The pale wall left of the middle, the sand right of it, and before both the dust's pieces, each of a colour.
+    let scene = |dust: &[[u8; 3]], said: bool| {
+        let mut f = frame(vec![model(1, "meshes/pale", at(-9.0, 0.0, 5.0)), model(2, "meshes/sand", at(9.0, 0.0, 5.0))]);
+        f.environment.brightness = 28.0 / 255.0;
+        for (k, &c) in dust.iter().enumerate() {
+            let shape = Shape::Shaded { corners: facing(0.0, 0.0, 3.0, 9.0), places: [[0.0; 2]; 4], colours: [c; 4] };
+            let piece = Item { id: Id(10 + k as u64), blend: Blend::Add, ..plain_item(shape) };
+            if said { f.hand_dust_in_order(piece) } else { f.hand_item_in_order(piece) }
+        }
+        f
+    };
+    let thick = [[60, 48, 37], [94, 75, 57]];
+    let show = |r: &mut Renderer, f: &Frame| {
+        let d = draw(r, f, Some(&canvas), 64, 48, FLOAT);
+        [d.rgb(16, 24), d.rgb(48, 24)]
+    };
+    assert_eq!(show(&mut r, &scene(&thick, true)), show(&mut r, &scene(&thick, false)), "HDR off");
+    let mut look = engine::hdr::ProfileLook::from_settings(&engine::settings::Settings::default(), "dark");
+    look.places.clear();
+    look.general.lit = [engine::hdr::Lit { strength: 0.0, reach: 75.0, softness: 50.0 }; 6];
+    look.general.glow.fill(0.0);
+    look.general.game_light = true;
+    look.general.bright_surfaces = 0.0;
+    r.set_hdr(Some(HdrOn { headroom: 16.0, look: look.clone() }));
+    let today = show(&mut r, &scene(&thick, true));
+    look.general.bright_surfaces = 4.0;
+    r.set_hdr(Some(HdrOn { headroom: 16.0, look: look.clone() }));
+    let [pale, sand] = show(&mut r, &scene(&[], true));
+    let [dusted_pale, dusted_sand] = show(&mut r, &scene(&thick, true));
+    let lifted = show(&mut r, &scene(&thick, false));
+    assert!(pale[0] > 1.5 && sand[0] < 0.3, "a lifted surface and one under the knee: {pale:?} {sand:?}");
+    assert!(lifted[1][0] > dusted_sand[0] * 1.5, "any other add's light is lifted with the surface's: {:?} against {dusted_sand:?}", lifted[1]);
+    assert!(close(dusted_sand, today[1], 0.01), "the sand as today's under the dust: {dusted_sand:?}, not {:?}", today[1]);
+    // (A step or two of the screen's 255 for the roundings of the surface's light with the dust and without.)
+    for k in 0..3 {
+        let step = pale[k] * 0.03;
+        assert!(dusted_pale[k] > pale[k] - step && dusted_pale[k] < pale[k] + 1.0, "the pale wall as without the dust, and the dust: {dusted_pale:?} over {pale:?}");
+    }
+    let faint = show(&mut r, &scene(&[[2, 2, 1]], true));
+    assert!(close(faint[0], pale, 0.05) && close(faint[1], sand, 0.02), "where a cloud ends: {faint:?} against {pale:?} {sand:?}");
+    // Without the game's light the drawing keeps nothing past white, so what lies under the dust is not known there: the
+    // dust is any added light then, never a dark patch on what is lifted beside it.
+    r.set_hdr(Some(HdrOn { headroom: 16.0, look: { look.general.game_light = false; look } }));
+    let bare = show(&mut r, &scene(&[], true));
+    let dusted = show(&mut r, &scene(&thick, true));
+    assert!((0..3).all(|k| dusted[0][k] > bare[0][k] * 0.97), "Game light off, the pale wall under the dust: {dusted:?} against {bare:?}");
+    assert_eq!(dusted, show(&mut r, &scene(&thick, false)), "Game light off: as any other add");
     r.set_hdr(None);
 }
 
@@ -2227,6 +2605,70 @@ fn a_character_takes_the_games_character_light() {
     assert!((wall - want_wall).abs() < 1e-3, "wall {wall}, the game's {want_wall}");
 }
 
+/// A face stitched across a joint takes each corner's light from the part the corner belongs to, as the game lights
+/// each part's corners once, in that part's light, and hands the lit corners on to the parts drawn after it (Version
+/// 1's gfx/mesh.rs `light_normals`, `draw_lit_mesh`; docs/notes/shared-corners.md): two parts whose middles lie 3 m
+/// and 5 m before the light meet along a line, and there the second part's stitched face is as bright as the first
+/// part, at its far side as bright as the second. By the corners' light, the per-pixel light and the lamp alike. With no
+/// light the game gives the part it draws one colour: the fog at the drawn part's own middle, across the whole face. The
+/// part a light's bearer wears it on takes it only on the side it shines to (the owner's rule for Harry's torso; here
+/// both faces look back at the light, so none), and its corners keep that on the face stitched to it: Harry's neck.
+#[test]
+fn a_face_stitched_across_a_joint_is_lit_by_each_corners_own_part() {
+    let mut r = with_colours();
+    add_picture(&mut r, "pictures3d/dark32", &solid(32, 32, 32));
+    // Both parts stand at 3 m; the second's bone 2 m behind them.
+    let bones = [at(0.0, 0.0, 3.0), at(0.0, 0.0, 5.0)];
+    let corner = |x: f32, y: f32, bone: u16| [x, y, if bone == 0 { 0.0 } else { -2.0 }];
+    let mut face = |name: &str, x: [f32; 2], b: [u16; 2]| {
+        let corners = [corner(x[0], -0.3, b[0]), corner(x[1], -0.3, b[1]), corner(x[0], 0.3, b[0]), corner(x[1], 0.3, b[1])];
+        let one = Square { corners, material: 0, bones: [b[0], b[1], b[0], b[1]], texels: [1.0, 1.0] };
+        let mut m = mesh(&[one], vec![material("pictures3d/dark32", Blend::Opaque, false)], 128);
+        m.bounds = [-1.0, -0.3, -2.0, 1.0, 0.3, 0.0];
+        add_mesh(&mut r, &format!("meshes/{name}"), &m);
+    };
+    face("first", [-0.6, 0.0], [0, 0]);
+    face("stitched", [0.0, 0.6], [0, 1]);
+    face("second", [0.0, 0.6], [1, 1]);
+    let (w, h) = (320, 240);
+    let draw_parts = |r: &mut Renderer, parts: [(&str, u16); 2], light: Option<Light>, fog: Fog| {
+        let mut f = frame(Vec::new());
+        f.characters = vec![Character {
+            id: Id(1),
+            meshes: parts.iter().map(|(m, bone)| Part { mesh: MeshName::new(&format!("meshes/{m}")), bone: *bone }).collect(),
+            bones: bones.to_vec(),
+            look: Look::default(),
+            cut: false,
+        }];
+        f.lights = light.into_iter().collect();
+        f.environment = Environment { ambient: 0.4, tint: [1.0; 3], brightest: 8.0, fog, brightness: 0.0 };
+        let d = draw(r, &f, None, w, h, FLOAT);
+        // Just before the joint, just past it, and at the stitched face's far side.
+        [-0.02, 0.02, 0.58].map(|x| {
+            let (px, py) = pixel_of([x, 0.0, 3.0], w, h);
+            d.rgb(px, py)[0]
+        })
+    };
+    let worn = Some(engine::scene::Carried { by: Id(1), casting_bones: 0, held: Id(2), bone: 0 });
+    for (lighting, way, carried) in [("off", "today", None), ("on", "today", None), ("on", "lamp", None), ("on", "today", worn), ("on", "lamp", worn)] {
+        let mut looks = engine::looks::Looks::default();
+        looks.general.set("lighting", lighting).unwrap();
+        looks.general.set("lighting.way", way).unwrap();
+        r.set_looks(looks);
+        let light = Some(Light { source: "flashlight", carried, ..light_ahead(0.6) });
+        let [first, second, _] = draw_parts(&mut r, [("first", 0), ("second", 1)], light, Fog::default());
+        assert!((first - second).abs() > 0.4 * first.min(second), "{lighting} {way}: the two parts' lights are apart ({first}, {second})");
+        let [before, past, far] = draw_parts(&mut r, [("first", 0), ("stitched", 1)], light, Fog::default());
+        let step = 0.06 * (first - second).abs();
+        assert_eq!(before, first, "{lighting} {way}: the first part's own face is as it was");
+        assert!((past - before).abs() < step, "{lighting} {way}: no line at the joint ({before} before it, {past} past it)");
+        assert!((far - second).abs() < step, "{lighting} {way}: the second part's own corners in its own light ({far}, {second})");
+        // No light: the fog fades the part drawn as one, at its own middle (5 m: wholly in this fog but its last 16th).
+        let [_, past, far] = draw_parts(&mut r, [("first", 0), ("stitched", 1)], None, street_fog());
+        assert_eq!(past, far, "{lighting} {way}: with no light the stitched face has one colour");
+    }
+}
+
 /// A surface takes the light on the side that faces it: the ground under a light two metres over it takes the game's
 /// whole shade (here past its brightest, 2: held there, and the white texel at white); the same ground facing down (its
 /// back to the light) keeps the ambient light and only the game's light near the light, which needs no facing (here its
@@ -2699,6 +3141,94 @@ fn a_part_at_a_fixed_place_of_the_order_blends_there() {
     let (taken, whole) = (at_place(&wet, 0.6, 4.0), at_place(&dry, 0.6, 4.0));
     assert!(taken[0] < whole[0], "the glow ordered farther is taken away: {taken:?} of {whole:?}");
     assert_eq!(taken, at_place(&wet, -0.5, 4.0), "down to what the water leaves of nothing: held at black");
+}
+
+/// Of the things the game links at one fixed place of its order (`Item::ordered_at`) the one handed over first is
+/// drawn over the later ones, whole, wherever the camera stands: the flashlight's reflection in the sewers' water over
+/// the solid ring of its glow. They had the place's one depth, and the card's rounding broke the reflection into shards.
+/// Handed over last, it lies under the ring; a subtract handed over before an add takes away from it.
+#[test]
+fn of_things_at_one_fixed_place_the_first_handed_over_lies_over_the_others() {
+    let mut r = with_colours();
+    add_picture(&mut r, "pictures3d/glow", &see_through(255, 255, 255));
+    let (w, h) = (320, 240);
+    let places = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    let placed = |id: u64, it: Item| Item { id: Id(id), ordered_at: Some(20.03125), ..it };
+    let light = |blend: Blend, colour: [f32; 3]| {
+        let shape = Shape::Sprite { place: [0.0, 1.0, 4.0], size: [2.0, 1.5], places, from_corner: false };
+        placed(100, Item { picture: PictureName::new("pictures3d/glow"), blend, colour, ..plain_item(shape) })
+    };
+    // The ring: eight solid green sections of the water's surface 1.5 m under the camera, their corners from place to place.
+    let ring = |step: f32| -> Vec<Item> {
+        let on = |angle: f32, far: f32| [step + far * angle.sin(), 1.5, 3.5 + step * 0.7 + far * angle.cos()];
+        let turn = std::f32::consts::TAU / 8.0;
+        let quad = |k: u32| {
+            let (a, b) = (k as f32 * turn, (k + 1) as f32 * turn);
+            let shape = Shape::Shaded { corners: [on(a, 0.2), on(b, 0.2), on(a, 2.2), on(b, 2.2)], places: [[0.0; 2]; 4], colours: [[0, 60, 0]; 4] };
+            placed(k as u64, plain_item(shape))
+        };
+        (0..8).map(quad).collect()
+    };
+    let seen = |r: &mut Renderer, items: Vec<Item>| {
+        let mut f = frame(vec![]);
+        f.items = items;
+        draw(r, &f, None, w, h, SRGB)
+    };
+    let red = light(Blend::Add, [0.5, 0.0, 0.0]);
+    let pixels = || (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+    let alone = seen(&mut r, vec![red.clone()]);
+    for step in 0..12 {
+        let ring = ring(step as f32 * 0.037 - 0.2);
+        let water = seen(&mut r, ring.clone());
+        let over = seen(&mut r, [vec![red.clone()], ring.clone()].concat());
+        let under = seen(&mut r, [ring.clone(), vec![red.clone()]].concat());
+        let both = pixels().filter(|&(x, y)| alone.rgb(x, y)[0] > 0.0 && water.rgb(x, y)[1] > 0.0).count();
+        assert!(both > 2000, "the reflection and the ring share {both} pixels");
+        let lost = pixels().filter(|&(x, y)| over.rgb(x, y)[0] != alone.rgb(x, y)[0]).count();
+        assert_eq!(lost, 0, "step {step}: pixels of the reflection handed over first that the ring hides");
+        let left = pixels().filter(|&(x, y)| water.rgb(x, y)[1] > 0.0 && under.rgb(x, y)[0] > 0.0).count();
+        assert_eq!(left, 0, "step {step}: pixels of the reflection handed over last that show over the ring");
+    }
+    // (Each at the same corners is one thing, a pass each: here the two stand a hair apart.)
+    let mut taken = light(Blend::SubtractHeld, [1.0; 3]);
+    let Shape::Sprite { size, .. } = &mut taken.shape else { unreachable!() };
+    size[0] += 0.01;
+    let middle = pixel_of([0.0, 1.0, 4.0], w, h);
+    assert_eq!(seen(&mut r, vec![taken.clone(), red.clone()]).rgb(middle.0, middle.1), BLACK, "the subtract handed over first is laid last");
+    assert!(seen(&mut r, vec![red, taken]).rgb(middle.0, middle.1)[0] > 0.0, "the add handed over first is laid last");
+}
+
+/// However many things share a fixed place, all are drawn within it (a 32nd of a metre): the last over a wall at the
+/// next place, the first under a wall just nearer; and of solid ones the first handed over is the one seen.
+#[test]
+fn things_at_one_fixed_place_stay_within_it() {
+    let mut r = with_colours();
+    let (w, h) = (64, 48);
+    let wall = coloured_square(&mut r, "blue", 1.0);
+    let many: Vec<Item> = (0..100)
+        .map(|k| {
+            // (The first ones on the left, the last alone on the right.)
+            let x = if k == 99 { 0.6 } else { -0.6 + k as f32 * 0.0001 };
+            let shape = Shape::Shaded { corners: facing(x, 0.0, 3.0, 0.4), places: [[0.0; 2]; 4], colours: [if k == 0 { [128, 0, 0] } else { [0, 128, 0] }; 4] };
+            Item { id: Id(k), ordered_at: Some(20.0), ..plain_item(shape) }
+        })
+        .collect();
+    let mut seen = |z: f32| {
+        // (The wall as wide as the picture at `z`.)
+        let mut m = model(1, &wall, at(0.0, 0.0, z));
+        m.world.rotation = [[9.0, 0.0, 0.0], [0.0, 9.0, 0.0], [0.0, 0.0, 1.0]];
+        let mut f = frame(vec![m]);
+        f.items = many.clone();
+        let d = draw(&mut r, &f, None, w, h, SRGB);
+        [-0.6, 0.6].map(|x| {
+            let (px, py) = pixel_of([x, 0.0, 3.0], w, h);
+            d.rgb(px, py)
+        })
+    };
+    let [first, last] = seen(20.0 + 1.0 / 32.0 + 0.001);
+    assert!(first[0] > 0.0 && first[1] == 0.0 && last[1] > 0.0, "over the wall at the next place, the first seen: {first:?} {last:?}");
+    let [first, last] = seen(19.999);
+    assert!(first == last && first[2] > 0.0 && first[0] == 0.0, "a wall nearer than the place hides them all: {first:?} {last:?}");
 }
 
 /// The game's question (`Frame::sight`), as the console asked it: a white pixel of the game's screen at its place,
@@ -3334,6 +3864,23 @@ fn the_game_softens_its_picture_when_it_asks() {
     // Within it: a quarter from the far side of the edge, or three quarters (the two beside and one above or below).
     assert!((red(318) - 64.0).abs() <= 1.0 && (red(319) - 64.0).abs() <= 1.0, "{} {}", red(318), red(319));
     assert!((red(320) - 191.0).abs() <= 1.0 && (red(321) - 191.0).abs() <= 1.0, "{} {}", red(320), red(321));
+}
+
+/// With Widescreen the softened picture is as soft as without it: its pixel is the game's screen's, the 4:3's (3 of a
+/// 648 line picture's), not a 320th of the wider picture (4 of a 16:9 one's), so the picture's middle stays the same.
+#[test]
+fn a_wide_picture_is_softened_as_the_games_own_screen() {
+    let mut r = with_colours();
+    let s = coloured_square(&mut r, "red", 1.0);
+    let f = Frame { softened: true, ..frame(vec![model(1, &s, at(1.0, 0.0, 4.0))]) };
+    let (w, h) = (1152, 648);
+    let off = draw(&mut r, &f, None, w, h, SRGB);
+    r.set_picture(engine::picture::Picture { widescreen: engine::picture::Widescreen::On, ..engine::picture::Picture::PLAIN });
+    let on = draw(&mut r, &f, None, w, h, SRGB);
+    let reds = |d: &Drawn| (w / 2 - 6..w / 2 + 6).map(|x| d.rgb(x, h / 2)[0]).collect::<Vec<_>>();
+    assert_eq!(reds(&on), reds(&off));
+    // (The spread is there: three pixels each side of the edge on the middle column.)
+    assert!(reds(&off)[2] == 0.0 && reds(&off)[3] > 0.0 && reds(&off)[8] < 255.0 && reds(&off)[9] == 255.0, "{:?}", reds(&off));
 }
 
 // ---- The item view (E3) ----

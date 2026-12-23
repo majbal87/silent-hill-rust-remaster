@@ -6,16 +6,16 @@
 //! picture files, chosen when it changes. The knife, the hammer, the axe and the guns are drawn with Harry's own
 //! picture; the other weapons and the cutscene props with their own (the disc's model file names its picture by its
 //! material, so its mesh carries it). Harry's drawing draws the model on his hand by its file (chars/models.rs
-//! `draw_held`; the engine loads each named record once, off the game's thread): no model buffer, no picture place.
+//! `draw_held`), every one of them read with Harry's own (`read_models`): no model buffer, no picture place.
 
 use super::{FIRST_WEAPON, Items};
-use crate::World;
+use crate::{Services, World};
 
 /// No item in hand.
 pub const NOTHING: i32 = -1;
 
 /// The held items with their picture's file (-1: Harry's own) and their model's file, by the game's file numbers.
-const HELD_ITEMS: [(i32, i32, i32); 17] = [
+pub(crate) const HELD_ITEMS: [(i32, i32, i32); 17] = [
     (128, -1, 1498),   // the kitchen knife
     (129, 1502, 1501), // the steel pipe
     (130, 1478, 1477), // the rock drill
@@ -60,6 +60,17 @@ pub fn show(w: &mut World, shown: bool) {
 /// Nothing in hand (the model freed: the map's drawing starting).
 pub fn free(w: &mut World) {
     w.items.held = Held::default();
+}
+
+/// Every held item's model (with its picture) read for the drawing, asked with Harry's own model as a session starts
+/// (`map::init_world`), before anything can be in his hand: on the card at the next step boundary, and kept. The game
+/// shows an item in the step its script puts it in hand, its model read by then (Version 1's scenes wait for the read
+/// that `hold` starts, then show it: map1_s02.rs step 12, map3_s03.rs step 2). It reads one at a change because its one
+/// buffer holds one; ours holds them all, so no change of the item in hand waits for a read or leaves the hand empty.
+pub fn read_models(w: &World, s: &mut Services<'_>) {
+    for (_, _, model) in HELD_ITEMS {
+        s.loads.ask_drawing(super::view::model_of_file(w, model, 0).as_str());
+    }
 }
 
 /// Puts `item` (`NOTHING`: none) in Harry's hand unless it is there: its picture and model files chosen (nothing in

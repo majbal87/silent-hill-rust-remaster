@@ -58,7 +58,7 @@ pub struct TwoD {
     pub making: bool,
     /// The app's version and how this Mac's programs were made (the window's: `game::World::version`,
     /// `programs_made`; the title's corner and the line under its preparing bar). None: not known (headless).
-    pub version: Option<(u16, u16)>,
+    pub version: Option<game::Version>,
     pub programs_made: Option<game::ProgramsMade>,
     /// That step was on the title's menu or in the Options, not on its way to play (`game::screens::menus_at_rest`):
     /// only then are programs made behind (gpu `Renderer::prepare_behind`).
@@ -72,7 +72,7 @@ pub struct TwoD {
     /// The window has no room beside the picture for it, as the drawing last found (told to the game for the rows'
     /// help line; nothing of it is drawn then).
     pub readout_no_room: bool,
-    /// A save made outside the game while it runs (SH Studio's), for the drawing's next picture: the fires, HDR's two
+    /// A save made outside the game while it runs, for the drawing's next picture: the fires, HDR's two
     /// profiles, the looks' numbers (none: nothing new).
     pub flames: Option<gpu::Flames>,
     pub hdr_looks: Option<engine::hdr::Looks>,
@@ -247,15 +247,15 @@ impl Play {
     }
 
     /// The designs of Harry's flashlight and radio the settings pick, read from `folder` (the app folder's
-    /// `on-harry`; a feature: on_harry.rs).
-    pub fn wear_designs(&mut self, folder: &Path) {
-        self.world.chars.on_harry.files = crate::on_harry::read(&self.settings, folder);
+    /// `on-harry`; a feature: on_harry.rs) or made from the game prepared under `data`.
+    pub fn wear_designs(&mut self, folder: &Path, data: &Path) {
+        self.world.chars.on_harry.files = crate::on_harry::read(&self.settings, folder, data);
     }
 
-    /// Clear Maps' finer pictures followed from `dir` from here on (`at_once`: each read on the game's thread, a run
+    /// Clear Maps' finer pictures taken from `from` from here on (`at_once`: each read on the game's thread, a run
     /// without a window).
-    pub fn follow_clear_maps(&mut self, dir: std::path::PathBuf, at_once: bool) {
-        self.clear_maps = Some(crate::clear_maps::ClearMaps::new(dir, at_once));
+    pub fn follow_clear_maps(&mut self, from: crate::clear_maps::Source, at_once: bool) {
+        self.clear_maps = Some(crate::clear_maps::ClearMaps::new(from, at_once));
     }
 
     /// The settings as the game holds them.
@@ -263,7 +263,7 @@ impl Play {
         &self.settings
     }
 
-    /// The settings file saved from outside while the game runs (SH Studio's pages): `before` is the file as last read,
+    /// The settings file saved from outside while the game runs: `before` is the file as last read,
     /// `now` as it is. The keys it changed that the game's own copy does not already hold (the game's own writes of
     /// its Options are held already, so they change nothing) are taken into the game's copy, and what they set is
     /// applied from the next step: Black Level, HDR and the picture's settings (jitter among them), Cybil's design (made
@@ -344,6 +344,12 @@ impl Play {
     pub fn keep_options(&mut self) {
         game::keep_options_from_now(&mut self.world);
         self.settings.write_aside();
+    }
+
+    /// The game ends: a change on the Options still settling is kept (game::keep_options_at_the_end); its write is
+    /// finished as the settings go (engine settings: the app's end waits for the writes under way).
+    pub fn keep_options_at_the_end(&mut self) {
+        game::keep_options_at_the_end(&mut self.world, &mut self.settings);
     }
 
     /// Writes the named-state line to `path` from the next step on.
@@ -679,11 +685,11 @@ mod tests {
     }
 
     /// The whole way, with the game's records (REMASTER_DATA=<the app folder's data>, only read) and a copy of the
-    /// settings: SH Studio's save of a copy found by the following thread within about a second and taken into the
+    /// settings: a change to the player's own file found by the following thread within about a second and taken into the
     /// game (its copy, the picture's jitter, HDR); the same file again: nothing.
     #[test]
     #[ignore = "reads the game's records: REMASTER_DATA=<folder>"]
-    fn a_studio_save_reaches_the_running_game() {
+    fn a_settings_save_reaches_the_running_game() {
         let data = std::path::PathBuf::from(std::env::var_os("REMASTER_DATA").expect("REMASTER_DATA"));
         let dir = std::env::temp_dir().join(format!("app-live-play-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -692,7 +698,7 @@ mod tests {
         std::fs::write(&path, "hdr=off\njitter=off\nfire.size=100\n").unwrap();
         let settings = Settings::open(&path);
         let mut play = Play::new(&data, settings.clone(), Saves::open(&dir.join("saves")), SoundOut::Offline(Vec::new())).unwrap();
-        let live = crate::live::Live::start(path.clone(), settings, dir.join("on-harry"), dir.join("feel.txt"));
+        let live = crate::live::Live::start(path.clone(), settings, dir.join("on-harry"), data.clone());
         let mut studio = Settings::open(&path);
         studio.keep_all(&[("jitter", "on"), ("hdr", "lit"), ("fire.size", "130"), ("cybil.size", "90")]).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);

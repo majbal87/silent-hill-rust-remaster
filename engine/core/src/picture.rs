@@ -52,7 +52,7 @@
 //! - `pictures.smooth=on|off` (off; no row, SH Studio's HDR page shows it): the game's 2D pictures without their dither
 //!   (`Picture::smooth_2d`; docs/notes/smooth-2d.md).
 //!
-//! - `looks.grounding=on|off` (off): the Graphics page's Grounding row (the owner, Nov 22: "the grounding effects in the
+//! - `looks.grounding=on|off` (on, one of Native's rows since Nov 26): the Graphics page's Grounding row (the owner, Nov 22: "the grounding effects in the
 //!   game... a switch on and off inside the game"), the key SH Studio's Light & Shadows page writes, so its Save and the
 //!   row are one value (`Picture::grounding`; engine::looks `Looks::in_game`). The look Original sets it Off, Native On
 //!   (the owner, Nov 26: "original grounding"); on, the Original way, when the file has no line for it.
@@ -567,7 +567,7 @@ pub struct Picture {
     /// The grounding (the Graphics page's Grounding row, Off or On; the owner, Nov 22): darkening where things meet,
     /// the rooms' baked at the disc's conversion and a soft patch round characters' feet (engine::looks `grounding`,
     /// drawn with the settings file's grounding numbers; nothing traced while playing). The settings file's
-    /// `looks.grounding=on|off`, the key SH Studio's Light & Shadows page writes; off when the file has no line for it.
+    /// `looks.grounding=on|off`, the key SH Studio's Light & Shadows page writes; on when the file has no line for it (Native's row).
     pub grounding: bool,
     /// What the grounding's strengths take when it is on (the row's Original or Contact; the owner, Nov 23: "when I
     /// open it, it's off, original, and this"): engine::looks `GroundWay`, the file's `looks.grounding.way`; Original

@@ -24,8 +24,9 @@
 //! skipped and also when the Remaster has saves (`ASKED`, kept in the app folder until the question is answered): at
 //! the first window it comes before the game starts; chosen in the game, it comes when the Remaster opens again, and
 //! the item offers to quit (nothing is brought in under a running game, which holds its own list of the saves and
-//! numbers its next save by it). The command line's `--disc`, `SH_DISC`,
-//! `--records` and the headless runs never come here (main.rs).
+//! numbers its next save by it). A start given its disc (`--disc`, or `SH_DISC`: the Efficient game's Info.plist)
+//! comes here only to prepare, the disc given read at once without asking (refused, or its reading failed: said, and
+//! the player chooses, as here), and no saves question; `--records` and the headless runs never come here (main.rs).
 //!
 //! Fixed numbers: none of ours beyond the window's (platform::panel).
 
@@ -529,19 +530,25 @@ mod mac {
     /// The first open, then the game's window (window.rs), on the app's one event loop. `unread`: the game prepared
     /// did not read at this open (why: window.rs `run`), so it is prepared again from the disc, said. A game that does
     /// not read once the first open is done (prepared now, or prepared before and come for its saves question) is said
-    /// and prepared again the same way, never closed on without a word.
-    pub fn run(o: crate::window::Options, unread: Option<String>) -> Result<(), String> {
+    /// and prepared again the same way, never closed on without a word. `disc`: the disc given (the Efficient game's
+    /// SH_DISC, or --disc), read without asking while the game needs it; then no saves question (the module's words).
+    pub fn run(o: crate::window::Options, unread: Option<String>, disc: Option<PathBuf>) -> Result<(), String> {
         platform::menu::name_app(crate::APP_NAME);
         platform::mac::run_window_after(move || {
-            // The app menu's Bring Saves… and Uninstall (uninstall.rs) from the first open on.
-            add_to_menu(o.app_dir.clone());
+            // The saves question is the Rust Remaster's first open's (no disc given); a start given its disc prepares only.
+            let asks_saves = disc.is_none();
+            // The app menu's Bring Saves… (where the question it asks for comes) and Uninstall (uninstall.rs) from the
+            // first open on.
+            if asks_saves {
+                add_to_menu(o.app_dir.clone());
+            }
             crate::uninstall::add_to_menu(o.app_dir.clone());
             let mut unread = unread;
             loop {
                 let mut panel = Panel::new(crate::APP_NAME, o.deadline)?;
                 // (A game prepared already comes here for its saves question alone, or to be prepared again.)
                 let ready = unread.is_none() && crate::records::prepared(&o.data);
-                if !(ready || prepare(&mut panel, &o.data, &o.app_dir, unread.take())) || !saves(&mut panel, &o.app_dir) {
+                if !(ready || prepare(&mut panel, &o.data, &o.app_dir, unread.take(), disc.clone())) || (asks_saves && !saves(&mut panel, &o.app_dir)) {
                     eprintln!("[first open] the player quit before the game");
                     return Ok(None);
                 }
@@ -565,15 +572,20 @@ mod mac {
     /// Sound: Original's set not there, or the game prepared does not read, `unread`: why), the game then prepared again
     /// whole from it (records.rs). False: the player quit. Uninstall chosen while it prepares
     /// (`uninstall_after_preparing`): the app folder `app_dir` and the rest removed once the step under way has ended,
-    /// and the app quits.
-    fn prepare(panel: &mut Panel, data: &Path, app_dir: &Path, unread: Option<String>) -> bool {
+    /// and the app quits. `given`: the disc given (the Efficient game's SH_DISC, or --disc), read first without asking.
+    fn prepare(panel: &mut Panel, data: &Path, app_dir: &Path, unread: Option<String>, given: Option<PathBuf>) -> bool {
         let needs_disc = needs_disc(data, unread.is_some());
         // The words over the choice: a first read, a read again (records of an earlier version there), or a read again
         // of a game prepared that does not read.
         let (mut line, mut words) = choose_words(data.join("converted.txt").exists(), unread.as_deref());
         let mut button = CHOOSE;
+        // The disc given is read at once while the game needs it; refused, or its reading failed, the window says so
+        // below and the player chooses, as at a first open.
+        let mut given = given.filter(|_| needs_disc);
         loop {
-            let disc = if needs_disc {
+            let disc = if let Some(d) = given.take() {
+                Some(d)
+            } else if needs_disc {
                 panel.show(line, &words, Bar::None, &[button, QUIT]);
                 let answer = panel.ask();
                 eprintln!("[first open] the game's choice: {answer:?}");

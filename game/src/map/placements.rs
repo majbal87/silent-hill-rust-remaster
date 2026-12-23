@@ -200,7 +200,8 @@ fn ways(data: &Arc<GameData>, place: &'static crate::maps::places::Place, x: i32
                         m.location = Location::Global;
                     }
                     crate::maps::update_world_objects(&mut w, s);
-                    w.map.objects.frame.iter().map(|o| (w.map.objects.models[o.model].name.clone(), *o, object_world(&w, o))).collect::<Vec<_>>()
+                    let drawn = |o: &&WorldObject| o.columns <= w.drawn_columns();
+                    w.map.objects.frame.iter().filter(drawn).map(|o| (w.map.objects.models[o.model].name.clone(), *o, object_world(&w, o))).collect::<Vec<_>>()
                 })
             }));
             let walk = walk.borrow();

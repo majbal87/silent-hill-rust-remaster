@@ -85,6 +85,11 @@ const AGLAOPHOTIS_USED: i32 = 448;
 
 /// The ending reached (bits 0-4 of the save's ending byte) and the results seen (bit 6): the results' way.
 const ENDING_REACHED: i32 = 0x1F;
+
+/// Whether the screen opens on the results (an ending reached: `open`).
+pub(super) fn opens_on_results(w: &World) -> bool {
+    w.save.stats.ending_reached as i32 & ENDING_REACHED != 0
+}
 const RESULTS_SEEN: i32 = 0x40;
 
 /// The radio on, in the save's item toggles.
@@ -376,7 +381,7 @@ pub(super) fn update(w: &mut World, s: &mut Services<'_>) {
 /// shown and their commands; then the ring.
 fn open(w: &mut World, s: &mut Services<'_>) {
     let ending = w.save.stats.ending_reached as i32;
-    if ending & ENDING_REACHED != 0 {
+    if opens_on_results(w) {
         set_sub_step(w, step::RESULTS);
         return;
     }

@@ -200,6 +200,8 @@ pub struct Particles {
     /// Each particle this step, and the step they last ran, for the hand-over.
     pub seen: Vec<Seen>,
     pub shown: Option<Shown>,
+    /// Each snowflake's place in x and z last step (absolute), how far the shelter moved it as it was drawn, its height.
+    pub flakes_before: Vec<([[i32; 2]; 2], i32)>,
 }
 
 impl Default for Particles {
@@ -231,6 +233,7 @@ impl Default for Particles {
             colours: [[0; 3]; 2],
             seen: vec![Seen::default(); COUNT as usize],
             shown: None,
+            flakes_before: Vec::new(),
         }
     }
 }
@@ -766,9 +769,38 @@ impl Particles {
             }
             first = first.wrapping_add(self.counts[pass].max(0) as usize);
         }
+        self.mark_flakes_moved_out();
         self.last_place = here;
         self.last_heading = f.heading;
         Some(rain_length)
+    }
+
+    /// Marks the snowflakes that the shelter moves elsewhere this step, or lets back: drawn where they are, never blended
+    /// from where they were. The game mirrors a flake inside a shelter across one of its edges (`keep_flake_out`, the
+    /// drawing's alone). A flake that comes in over that edge goes on from it: its mirrored place moves by no more than
+    /// twice what the flake itself moves, and at the street's porch, whose edge slopes a quarter of the height
+    /// (`keep_flake_out`), by half its fall besides. One that comes in over another edge, or is inside as the shelter changes, stands
+    /// metres away at once: blended, it flew across the picture (35 a second in the drawbridge's room).
+    fn mark_flakes_moved_out(&mut self) {
+        let snow = (self.counts[0].max(0) as usize).min(self.parts.len());
+        let out = self.map.flakes_kept_out() && self.shelter.kind != 0;
+        self.flakes_before.resize(self.parts.len(), ([[0; 2]; 2], 0));
+        for i in 0..snow {
+            let at = self.parts[i].at;
+            let mut kept = at;
+            if out {
+                self.map.keep_flake_out(&self.shelter, self.place, &mut kept, self.harry[0], self.room);
+            }
+            let flake = [at[0].wrapping_add(self.place[0]), at[2].wrapping_add(self.place[2])];
+            let moved = [kept[0].wrapping_sub(at[0]), kept[2].wrapping_sub(at[2])];
+            let ([before, moved_before], height) = std::mem::replace(&mut self.flakes_before[i], ([flake, moved], at[1]));
+            let fell = at[1].wrapping_sub(height).unsigned_abs();
+            let far = |a: [i32; 2], b: [i32; 2]| (0..2).map(|k| a[k].wrapping_sub(b[k]).unsigned_abs()).max().unwrap_or(0);
+            // (A 256th of a metre for the edge test's own rounding.)
+            if self.seen[i] == Seen::Moved && far(moved, moved_before) > 2 * far(flake, before) + fell / 2 + 16 {
+                self.seen[i] = Seen::Jumped;
+            }
+        }
     }
 
     /// A falling particle each frame (pass 0 snow, 1 rain, on a map with them). Snow: plain snow drifts at random,
@@ -1520,6 +1552,51 @@ mod tests {
         assert!(frame.items.is_empty());
     }
 
+
+    /// A flake that drifts under a shelter over the edge it is mirrored across goes on from it, blended; one that comes in
+    /// over another edge stands metres away at once, and one that is inside as the shelter comes or goes too: each is cut.
+    #[test]
+    fn a_flake_the_shelter_moves_elsewhere_is_cut() {
+        let m = |v: f32| (v * 4096.0) as i32;
+        // Three edges in a row (map 5_s01's way): inside only past all three; mirrored across the last one's line, x = 4 m.
+        let corners = [[0.0, 0.0], [4.0, 0.0], [0.0, 8.0], [0.0, 0.0], [4.0, 0.0], [4.0, 8.0]];
+        let mut p = Particles { counts: [1, 0], map: SnowMap::Map5S01, seen: vec![Seen::Moved; COUNT as usize], ..Particles::default() };
+        p.shelter.kind = 1;
+        for (c, [x, z]) in p.shelter.corners.iter_mut().zip(corners) {
+            *c = [m(x), 0, m(z)];
+        }
+        let mut step = |p: &mut Particles, x: f32, z: f32| {
+            p.parts[0].at = [m(x), -m(1.0), m(z)];
+            p.seen[0] = Seen::Moved;
+            p.mark_flakes_moved_out();
+            let mut at = p.parts[0].at;
+            p.map.keep_flake_out(&p.shelter, p.place, &mut at, 0, 0);
+            (p.seen[0], if p.shelter.kind == 0 { x } else { at[0] as f32 / 4096.0 })
+        };
+        let (_, start) = step(&mut p, 2.0, -0.02);
+        assert_eq!(start, 2.0, "outside, before the first edge");
+        let (seen, x) = step(&mut p, 2.0, 0.02);
+        assert_eq!((seen, x), (Seen::Jumped, 6.0), "in over the first edge: 4 m away, across the last one");
+        assert_eq!(step(&mut p, 2.0, 0.06), (Seen::Moved, 6.0), "and goes on there");
+        step(&mut p, 3.99, 1.0);
+        let (seen, x) = step(&mut p, 4.01, 1.0);
+        assert!(seen == Seen::Moved && (x - 4.01).abs() < 0.01, "out over the edge it is mirrored across: {seen:?} {x}");
+        // The street's porch: its edge slopes with the height, so the mirrored place of a flake that only falls moves too.
+        let mut porch = Particles { counts: [1, 0], map: SnowMap::Map0S00, seen: vec![Seen::Moved; COUNT as usize], ..Particles::default() };
+        porch.shelter.set_porch();
+        for fall in 0..30 {
+            porch.parts[0].at = [m(5.0), fall * m(0.05) - m(3.0), m(213.0)];
+            porch.seen[0] = Seen::Moved;
+            porch.mark_flakes_moved_out();
+            let mut kept = porch.parts[0].at;
+            porch.map.keep_flake_out(&porch.shelter, porch.place, &mut kept, 0, 3);
+            assert!(kept[2] != porch.parts[0].at[2] || kept[0] != porch.parts[0].at[0], "under the porch, moved out");
+            assert!(fall == 0 || porch.seen[0] == Seen::Moved, "falling on, step {fall}");
+        }
+        step(&mut p, 2.0, 2.0);
+        p.shelter.kind = 0;
+        assert_eq!(step(&mut p, 2.0, 2.0), (Seen::Jumped, 2.0), "the shelter gone");
+    }
 
     /// Snow falling as the map starts it, then a change to full rain (6) eased over its 512 steps, then on: every
     /// step the rules ran hands over flakes and drops that are out that step, and by the end the change has settled. A

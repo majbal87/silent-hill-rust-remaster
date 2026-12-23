@@ -22,8 +22,10 @@ engine-sound = { path = "../engine/sound" }
 wgpu = { version = "=25.0.2", default-features = false, features = ["metal", "wgsl"] }
 # The X note's word in the system's font (Version 1's note drawing).
 ab_glyph = "0.2.32"
-# The headless run's pictures.
+# The headless run's pictures, and the paper maps' finer ones (made_maps.rs).
 png = "0.17.16"
+# Our own part of those maps, carried packed (map_looks.rs).
+zstd.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # wgpu's own Metal binding (the same version wgpu-hal uses): the window's drawables wrapped as wgpu pictures and

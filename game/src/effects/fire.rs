@@ -170,10 +170,10 @@ pub fn start(w: &mut World) {
     for i in (0..w.effects.slots.list.len()).rev() {
         if w.effects.slots.list[i] == Slot::Free {
             if mode == 0 {
-                w.effects.slots.list[i] = Slot::Flake(Flake { kind: FLAKE, ..Flake::default() });
+                w.effects.slots.put(i, Slot::Flake(Flake { kind: FLAKE, ..Flake::default() }));
                 respawn(w, i, 0);
             } else {
-                w.effects.slots.list[i] = Slot::Flake(Flake { kind: WAITING, ..Flake::default() });
+                w.effects.slots.put(i, Slot::Flake(Flake { kind: WAITING, ..Flake::default() }));
             }
             left -= 1;
             if left == 0 {
@@ -425,7 +425,7 @@ pub fn hand_over(w: &World, f: &Frame, i: usize, p: &Flake, scene: &mut scene::F
     let shape = Shape::Sprite { place: place_from_4096ths(s.at), size: [side, side], places, from_corner: false };
     // A flame of this fire: the renderer draws it over what stands a little in front of it, at the fire's size (the
     // owner's look, Nov 15: gpu `Flames`), taken round the foot of its column.
-    let mut it = item(Id::of(super::ids::FIRE, i as u64), shape, picture, s.colour, blend);
+    let mut it = item(Id::of(super::ids::FIRE, w.effects.slots.drawn_as(i)), shape, picture, s.colour, blend);
     it.flame = true;
     // The flames and the embers are the fire's light (HDR's kind of light); its smoke and glints are not.
     if matches!(s.part, Part::Flake(_) | Part::Ember) {

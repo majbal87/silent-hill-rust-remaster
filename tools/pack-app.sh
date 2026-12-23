@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 # Builds the shareable app: one bundle that carries inside itself everything the game uses that is not the player's own
-# disc or saves (app/inside/, read by app/src/inside.rs: the owner's looks, effects and feel, Harry's flashlight and
-# radio, Clear Maps' pictures, the X note's place), named by APP_NAME in app/src/main.rs, with the icon
+# disc or saves (app/inside/, read by app/src/inside.rs: the owner's looks, effects and feel, the places of Harry's
+# flashlight and radio, the X note's place), named by APP_NAME in app/src/main.rs, with the icon
 # (app/macos/AppIcon.icns). Nothing of this Mac goes in: no disc path, none of the owner's settings files or saves.
 # Apple Silicon, signed ad hoc (another Mac's Gatekeeper asks before opening it).
 # usage: sh tools/pack-app.sh [folder] [records] [programs]   (folder: default work/pack-inside; never /Applications)
@@ -67,6 +67,10 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/target/release/silent-hill-remaster" "$app/Contents/MacOS/"
 cp -R "$root/app/inside" "$app/Contents/Resources/inside"
+# Nothing of the game's own goes in: the paper maps' pictures and Harry's flashlight's and radio's models and pictures are
+# made on the player's Mac from their own game (app/src/made_maps.rs, on_harry_made.rs). None is carried by mistake.
+carried=$(find "$app/Contents/Resources/inside" \( -name '*.png' -o -name '*.obj' \) | head -5)
+[ -z "$carried" ] || { rm -rf "$app"; echo "pack-app: a picture or a model in app/inside, which the app makes from the player's game: $carried" >&2; exit 1; }
 if [ -n "$records" ]; then
   mkdir "$app/Contents/Resources/inside/records"
   cp "$records/converted.txt" "$app/Contents/Resources/inside/records/"

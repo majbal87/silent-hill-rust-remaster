@@ -14,6 +14,9 @@
 //    the source reaches.
 // 5. The game's own light past white (the dark places): where today's byte is 255, the light the drawing put past
 //    white (the over picture less the scene) on the sRGB curve continued above 1.
+// Dust in the air (scene.wgsl `over_add`: the Twinfeeler's) is no part of what these judge or lift: where the game lays
+// its grey they work on the pixel without the dust (`under_dust`), and the dust's own light is laid over at the end as
+// today's picture has it.
 
 // Beside the graded picture: r, what is left of the 3D's light (1 all, 0 covered by an opaque 2D draw, halved by an
 // averaged one); g, the pixel is the game's text; b, the item view's 3D shows there; a, a 2D draw lies over the 3D
@@ -99,7 +102,8 @@ fn fs_view_hdr(painted: Painted) -> Painted2 {
 // The scene's pictures beside it (scene.wgsl, "HDR") and this picture's numbers (hdr.rs `Numbers`), the final pass's
 // third group (its second the effects' area's, which the grade and the final pass as one read: output.wgsl `fs_shown`).
 struct HdrNumbers {
-    // x: the room above white (1: none); y: Bright surfaces' knee (light); z: its Boost (0 off); w: unused.
+    // x: the room above white (1: none); y: Bright surfaces' knee (light); z: its Boost (0 off); w: the grey the game lays
+    // (its Brightness Level's, 1 = white).
     a: vec4<f32>,
     // The lift of the picture's part and of its text: Lift, Start (light) each.
     lift: vec4<f32>,
@@ -171,6 +175,15 @@ fn drawn_xy(at: vec2<f32>) -> vec2<i32> {
     return vec2<i32>(look.drawn.xy) + min(vec2<i32>(floor((p + vec2<f32>(0.5)) / k)), vec2<i32>(look.drawn.zw) - vec2<i32>(1));
 }
 
+// The graded pixel `pixel` without the dust over it: less the light the dust added (the over picture's mark, 2 to the
+// power of it: scene.wgsl `over_add`), but no darker than the scene is without the dust (the over picture, which the
+// dust leaves alone) under the game's grey: what the white took of the dust was never the pixel's, and in a channel
+// the dust has less of than of its brightest, less was added.
+fn under_dust(pixel: vec4<f32>, over: vec4<f32>) -> vec4<f32> {
+    let least = min((over.rgb + vec3<f32>(hdr.a.w)) * WHITE, pixel.rgb);
+    return vec4<f32>(max(pixel.rgb - vec3<f32>(log2(over.a) * WHITE), least), pixel.a);
+}
+
 @fragment
 fn fs_final_hdr(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     return final_hdr_of(at.xy, drawn_at(at.xy), false);
@@ -187,12 +200,13 @@ fn fs_shown_hdr(@builtin(position) at: vec4<f32>) -> Shown {
     return out;
 }
 
-// The output's pixel `at` with HDR's steps (`fs_final_hdr`), of the drawn picture's pixel `pixel` under it; the left
+// The output's pixel `at` with HDR's steps (`fs_final_hdr`), of the drawn picture's pixel `drawn` under it; the left
 // light read beside it, or as the grade clears it (`cleared`).
-fn final_hdr_of(at: vec2<f32>, pixel: vec4<f32>, cleared: bool) -> vec4<f32> {
+fn final_hdr_of(at: vec2<f32>, drawn: vec4<f32>, cleared: bool) -> vec4<f32> {
     let xy = drawn_xy(at);
-    let base = today_of(pixel);
-    let today = linear_of(base);
+    var pixel = drawn;
+    var base = today_of(pixel);
+    var today = linear_of(base);
     if hdr.a.x <= 1.0 || xy.x < 0 {
         return vec4<f32>(today, 1.0);
     }
@@ -206,6 +220,16 @@ fn final_hdr_of(at: vec2<f32>, pixel: vec4<f32>, cleared: bool) -> vec4<f32> {
     let layer = textureLoad(layer_plane, xy, 0);
     let three_d = clamp(left.r, 0.0, 1.0);
     let world = over.a > 0.5 && three_d > 0.5 && left.a < 0.5;
+    var dust = vec3<f32>(0.0);
+    // (Only with the game's light: without it the drawing keeps nothing past white in the over picture, so how bright the
+    // scene is without the dust is not known, and taking the dust off a pixel cut at white left a dark patch.)
+    if quad && world && over.a > 1.0 && (flags & GAME_LIGHT) != 0u {
+        pixel = under_dust(drawn, over);
+        base = today_of(pixel);
+        let own = linear_of(base);
+        dust = today - own;
+        today = own;
+    }
     var l = today;
 
     // 1. The 2D lift: the text's or the picture's, never where the 3D shows.
@@ -261,5 +285,5 @@ fn final_hdr_of(at: vec2<f32>, pixel: vec4<f32>, cleared: bool) -> vec4<f32> {
         let e = max(over.rgb - min(textureLoad(scene_plane, xy, 0).rgb, vec3<f32>(1.0)), vec3<f32>(0.0)) * three_d;
         l = l + select(vec3<f32>(0.0), linear_of(vec3<f32>(1.0) + e) - vec3<f32>(1.0), vec3<bool>(at_white.x && e.x > 0.0, at_white.y && e.y > 0.0, at_white.z && e.z > 0.0));
     }
-    return vec4<f32>(fit(l), 1.0);
+    return vec4<f32>(fit(l + dust), 1.0);
 }

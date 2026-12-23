@@ -1,0 +1,6 @@
+# This design's model and picture are not carried: they are the game's own radio, so the app makes both from the
+# player's prepared game at each start (app/src/on_harry_made.rs). SH Studio's copy of the design has them as mesh.obj
+# and picture.png, the same.
+item = radio
+# the words its model's text begins with
+model = The game's pocket radio, ITEM/UNQE1.TMD, 64 triangles, stood up, its antenna raised; centimetres, y up, z out of its face, x to its left; the origin the centre of its back

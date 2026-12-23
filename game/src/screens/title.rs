@@ -566,10 +566,9 @@ fn made_words(made: ProgramsMade) -> &'static str {
     }
 }
 
-/// The app's version in words ("Version 1.0"; `_` a space); none when not known.
+/// The app's version in words ("Version 1.5", "Version 1.5.1"; `_` a space); none when not known.
 fn version_words(w: &World) -> Option<String> {
-    let (major, minor) = w.version?;
-    Some(format!("Version_{major}.{minor}"))
+    Some(format!("Version_{}", w.version?))
 }
 
 /// The version and how this Mac's programs were made, in one line (`_` a space): the version, a dot, the words
@@ -805,7 +804,7 @@ mod tests {
             w.programs_made = Some(ProgramsMade::OnThisMac);
             assert_eq!(glyphs(&mut w, services).len(), "CompiledonMac".len(), "the words alone");
             assert_eq!(under_bar(&mut w, services).len(), "CompiledonMac".len(), "the words alone under the bar");
-            w.version = Some((1, 0));
+            w.version = "1.0".parse().ok();
             w.programs_made = None;
             assert_eq!(glyphs(&mut w, services).len(), "Version1.0".len(), "the version alone");
             assert_eq!(under_bar(&mut w, services).len(), "Version1.0".len(), "the version alone under the bar");
@@ -836,6 +835,13 @@ mod tests {
             w.preparing = None;
             frame(&mut w, services, Buttons::NONE);
             assert_eq!((sized(services, (6, 8)), sized(services, (9, 12))), ("Version1.0.Carriedcompilation".len(), 0), "the bar gone: the line in the corner only");
+            // A version of three parts: its two more glyphs in the line, which still fits, in both places.
+            w.version = "1.5.1".parse().ok();
+            assert_eq!(version_line(&w).as_deref(), Some(format!("Version_1.5.1__{}__Carried_compilation", text::MIDDLE_DOT as char).as_str()));
+            for (line, place) in [(glyphs(&mut w, services), "the corner"), (under_bar(&mut w, services), "under the bar")] {
+                assert_eq!(line.len(), "Version1.5.1.Carriedcompilation".len(), "{place}");
+                assert!(line.iter().all(|g| g[0].x >= 0 && g[3].x <= 320), "{place}: inside the screen");
+            }
         });
     }
 

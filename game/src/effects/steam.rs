@@ -98,12 +98,12 @@ fn rise_time(s: &Steam) -> i32 {
 pub fn start(w: &mut World) {
     let s = w.effects.map_fx.steam;
     let mut left = s.slots as i32;
-    for slot in w.effects.slots.list.iter_mut() {
-        if *slot != Slot::Free {
+    for i in 0..w.effects.slots.list.len() {
+        if w.effects.slots.list[i] != Slot::Free {
             continue;
         }
         let rise = div((s.top as i32).wrapping_sub(s.base as i32).wrapping_mul(1 << 12), s.rise as i32);
-        *slot = Slot::Puff(Puff { kind: WAITING, age: div(rise.wrapping_mul(left), s.slots as i32), ..Puff::default() });
+        w.effects.slots.put(i, Slot::Puff(Puff { kind: WAITING, age: div(rise.wrapping_mul(left), s.slots as i32), ..Puff::default() }));
         left -= 1;
         if left == 0 {
             break;
@@ -238,7 +238,7 @@ pub fn hand_over(w: &World, i: usize, p: &Puff, scene: &mut scene::Frame) {
     let (l, r) = (224.0, 255.0);
     let places = [[l, row], [r, row], [l, row + 31.0], [r, row + 31.0]];
     let shape = Shape::Sprite { place: engine::scene::place_from_4096ths(shown.at), size: [side, side], places, from_corner: false };
-    let mut it = item(Id::of(super::ids::STEAM, i as u64), shape, STEAM, [shown.shade; 3], Blend::Add);
+    let mut it = item(Id::of(super::ids::STEAM, w.effects.slots.drawn_as(i)), shape, STEAM, [shown.shade; 3], Blend::Add);
     // The game's own bias for it (map 6_s04's); it reads a depth, so it moves the depth only.
     it.nearer = engine::scene::metres_from_256ths(w.effects.map_fx.steam.depth_bias as i32);
     scene.hand_light(it, SMOKE_LIGHT);

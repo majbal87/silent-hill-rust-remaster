@@ -70,6 +70,8 @@ struct View {
     // corner exact, every texture by depth), z the still things' jobs, w a character's drawing's
     // (`STEADY_SNAPPED`, `STEADY_FLAT`).
     steady: vec4<f32>,
+    // The camera's own place in the world (w unused).
+    eye: vec4<f32>,
 };
 
 struct Draw {
@@ -96,7 +98,7 @@ struct Draw {
     extra: vec4<f32>,
     // HDR (hdr.wgsl): x the Glow of the kind of light it is, y 1 when it is a light the game draws as its own layer;
     // z 1 when it is a character's drawing, or what one holds (Steady 3D's Moving Only); w 1 when it is a light layer
-    // of HDR's alone (`light_layer`), which the effects' area does not take.
+    // of HDR's alone (`light_layer`), which the effects' area does not take, -1 when it is dust (`over_add`).
     light: vec4<f32>,
 };
 
@@ -135,8 +137,9 @@ struct Corner {
     @location(2) place: vec2<f32>,
     @location(3) shade: vec4<f32>,
     @location(4) bone: u32,
-    // How many faces lying in its face's plane the game draws before it (convert's meshes.rs `stacks`; 0 for most),
-    // in its low 8 bits; above them its face's sheet plus one (resources.rs `Flat::sheet`; 0 none).
+    // How many half steps nearer it is drawn, in its low 8 bits: two for each face lying in its face's plane the game
+    // draws before it (convert's meshes.rs `stacks`; 0 for most), one more for the corner a folded quad's second half
+    // leans by (resources.rs `stack_words`); above them its face's sheet plus one (resources.rs `Flat::sheet`; 0 none).
     @location(5) stack: u32,
 };
 
@@ -396,7 +399,7 @@ fn scene_seen(corner: Corner, instance: u32, number: u32) -> Seen {
     }
     let jobs = steady_jobs(0u, false);
     if (jobs & STEADY_SNAPPED) == 0u {
-        return steadied(seen, jobs, vec3<f32>(0.0), vec3<f32>(0.0), 0.0);
+        return steadied(seen, jobs, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, 1.0);
     }
     // (An effect lies in the plane its facing gives: a sprite's and a streak's toward the camera, a decal's and a
     // shaded shape's its own; one at a fixed depth keeps it.)
@@ -404,18 +407,19 @@ fn scene_seen(corner: Corner, instance: u32, number: u32) -> Seen {
     let p = placed(corner, draw);
     let at = apply(view.row0, view.row1, view.row2, p.world);
     let n = select(turn(view.row0, view.row1, view.row2, p.normal), vec3<f32>(0.0), draw.extra.w > 0.0);
-    return steadied(seen, jobs, at, n, nearer_of(corner, draw, at.z, number));
+    return steadied(seen, jobs, at, n, nearer_of(corner, draw, at.z, number), 1.0);
 }
 
 // A seen corner with Steady 3D's jobs `jobs` (`steady_jobs`): on its whole pixel when `STEADY_SNAPPED`, and drawn at
 // the depth its face's plane (through its view place `at`, facing `n`; none: 0) has where it is now drawn, `nearer` its
-// depth less its bias as `seen_corner` drew it. Snapping moves a corner on the screen, not in depth: across the face
+// depth less its bias as `seen_corner` drew it, `share` its sheet's (`nearer_of`: a laid face's depth moves by its
+// surface's plane's, its own times the share). Snapping moves a corner on the screen, not in depth: across the face
 // the depth would then tilt by the face's depth slope times the move, far more than the steps that keep faces in one
 // plane in the game's order (docs/notes/coplanar-faces.md: a stack's millimetre, a sheet's move, an effect's bias), and
 // a face the game draws later (the notepad's mat on the café counter) would sink under the one it lies on. At the
 // plane's own depth every pixel of a face keeps the depth the face has there, so the order holds as with exact
 // corners. A corner the plane cannot place (the face edge-on there, nearer than the near plane) keeps its depth.
-fn steadied(seen: Seen, jobs: u32, at: vec3<f32>, n: vec3<f32>, nearer: f32) -> Seen {
+fn steadied(seen: Seen, jobs: u32, at: vec3<f32>, n: vec3<f32>, nearer: f32, share: f32) -> Seen {
     var out = seen;
     out.steady = jobs;
     if (jobs & STEADY_SNAPPED) == 0u {
@@ -441,20 +445,29 @@ fn steadied(seen: Seen, jobs: u32, at: vec3<f32>, n: vec3<f32>, nearer: f32) -> 
         return out;
     }
     // The plane's depth on the new ray (the corner lies on it: n . at = at.z * a), the bias kept.
-    let moved = nearer + at.z * a / b - at.z;
-    out.clip.z = min(view.lens.z / max(moved, view.lens.z), 1.0) * w;
+    let moved = nearer + share * (at.z * a / b - at.z);
+    out.clip.z = min(view.lens.z / max(moved / share, view.lens.z), 1.0) * w / share;
     return out;
 }
 
-// The depth a corner at view depth `z` is drawn at before the near plane holds it: nearer by the draw's bias and its
-// face's sheet and stack, or the draw's fixed depth (`seen_corner`).
-fn nearer_of(corner: Corner, draw: Draw, z: f32, number: u32) -> f32 {
+// The two numbers of a corner's sheet in `sheets` (renderer.rs `InPlane`): how much nearer its faces are drawn over
+// another thing's faces in their plane, and its share (`nearer_of`); none and 1 where its mesh has none.
+fn sheet_of(corner: Corner, draw: Draw) -> vec2<f32> {
     let sheet = corner.stack >> 8u;
-    var over = 0.0;
-    if draw.extra.w < 0.0 && sheet > 0u {
-        over = sheets[u32(-draw.extra.w) - 1u + sheet - 1u];
+    if draw.extra.w >= 0.0 || sheet == 0u {
+        return vec2<f32>(0.0, 1.0);
     }
-    var nearer = z - draw.extra.y - over - f32(corner.stack & 0xFFu) * STACK_STEP;
+    let at = 2u * (u32(-draw.extra.w) - 1u + sheet - 1u);
+    return vec2<f32>(sheets[at], sheets[at + 1u]);
+}
+
+// The depth a corner at view depth `z` is drawn at before the near plane holds it: nearer by the draw's bias and its
+// face's sheet and stack, or the draw's fixed depth (`seen_corner`). The sheet's share: a face laid on a surface of a farther layer (resources.rs `flats_laid`, the laid rule: a notice on its wall, a sign on its
+// plate) is drawn at that surface's depth on its own ray, its depth times the share (the two planes lie parallel, so
+// on every ray the same share): in depth only, to the numbers' rounding, nothing moved on the screen.
+fn nearer_of(corner: Corner, draw: Draw, z: f32, number: u32) -> f32 {
+    let sheet = sheet_of(corner, draw);
+    var nearer = z * sheet.y - draw.extra.y - sheet.x - f32(corner.stack & 0xFFu) * (0.5 * STACK_STEP);
     if draw.extra.w > 0.0 {
         nearer = draw.extra.w;
     }
@@ -462,6 +475,18 @@ fn nearer_of(corner: Corner, draw: Draw, z: f32, number: u32) -> f32 {
         nearer -= SHAKE * shake_of(number);
     }
     return nearer;
+}
+
+// Where a corner is drawn in the world: its own place, or, for a face laid on a surface (`nearer_of`'s share), the
+// surface's point on the same ray from the eye, so the pixel's own light, shadow and contact shade (looks.wgsl) are
+// those of the place it is seen at, the surface it lies on. (The eye is the camera's own place, as the share's is
+// (renderer.rs `lift_share`): the rows carry the picture's aspect in their heights, so their turn undone gives another.)
+fn drawn_at(corner: Corner, draw: Draw, world: vec3<f32>) -> vec3<f32> {
+    let share = sheet_of(corner, draw).y;
+    if share == 1.0 {
+        return world;
+    }
+    return view.eye.xyz + (world - view.eye.xyz) * share;
 }
 
 fn seen_corner(corner: Corner, instance: u32, number: u32) -> Seen {
@@ -478,11 +503,14 @@ fn seen_corner(corner: Corner, instance: u32, number: u32) -> Seen {
     // has), so the depth runs on across the face as the face does; with its own z there (negative behind the camera),
     // the card cut the face where that crossed 0, next to its far corner, and the face shrank to a sliver. A bias past
     // the near plane (a thing the game draws in front of everything) stops at it, and never a rounding past it.
-    let biased = max(nearer_of(corner, draw, v.z, number), view.lens.z);
+    // (A laid face's share holds at that corner too, the depth of its surface's plane there: held without it, the face's
+    // depth ran from the surface's to its own across it, and the surface covered it.)
+    let share = sheet_of(corner, draw).y;
+    let biased = max(nearer_of(corner, draw, v.z, number) / share, view.lens.z);
     let z = max(v.z, view.lens.z);
     let x = view.lens.x * v.x - view.pick.x * v.z;
     let y = -view.lens.y * v.y - view.pick.y * v.z;
-    out.clip = vec4<f32>(x, y, min(view.lens.z * z / biased, z), v.z);
+    out.clip = vec4<f32>(x, y, min(view.lens.z * z / biased, z) / share, v.z);
     out.place = corner.place;
     out.flat_place = corner.place;
     out.steady = 0u;
@@ -599,9 +627,9 @@ fn mesh_seen(corner: Corner, instance: u32, number: u32) -> Seen {
         let t = select(vec3<u32>(0u, 1u, 2u), vec3<u32>(2u, 1u, 3u), own == 3u);
         let n = cross(at[t.y] - at[t.x], at[t.z] - at[t.x]);
         let fixed = draw.extra.w > 0.0;
-        out = steadied(seen, jobs, at[own], select(n, vec3<f32>(0.0), fixed), nearer_of(corner, draw, at[own].z, number));
+        out = steadied(seen, jobs, at[own], select(n, vec3<f32>(0.0), fixed), nearer_of(corner, draw, at[own].z, number), sheet_of(corner, draw).y);
     } else {
-        out = steadied(seen, jobs, vec3<f32>(0.0), vec3<f32>(0.0), 0.0);
+        out = steadied(seen, jobs, vec3<f32>(0.0), vec3<f32>(0.0), 0.0, 1.0);
     }
     if !face_drawn(p, quad) {
         out.clip = OFF_SCREEN;
@@ -728,16 +756,29 @@ fn game_light_at(world: vec3<f32>, normal: vec3<f32>) -> f32 {
     }
 }
 
-// The game's light on a character's part facing `normal`, its part's middle at `centre`, the ambient light with it (its
-// 128ths as a share; Version 1's gfx/mesh.rs `draw_lit_model`, `set_point_light`, `set_directional_light`,
-// `set_model_colour`). Everything is faded by the fog at the part's middle first (`part_fade`). A point light: its shade
-// worked out once at the middle, facing the light, halved, at most the brightest, then faded; a quarter of that, at
-// most 40, goes with the ambient light into the colour the part takes whichever way it faces (the game's back colour,
-// faded again with it); the rest lights it by how squarely it faces the way from its middle to the light (the game's
-// light row, each of its parts held at 1.4). A light from one way: its strength, faded and halved into the row. The
-// row's light counts twice: the game's light row of 1 lights a colour to 256, twice the picture as it is (the
-// lighting's colour rows are the tint, its result the 16th of its sum).
-fn character_light(normal: vec3<f32>, centre: vec3<f32>) -> f32 {
+// The light the game sets for one part of a character before it lights the part's corners (its 128ths as a share): the
+// light row, by which a corner is lit as squarely as it faces it, counted twice; and `round`, what a corner takes
+// whichever way it faces, the ambient light in it.
+struct PartLight {
+    row: vec3<f32>,
+    round: f32,
+};
+
+// What a corner (or a pixel) facing `normal` takes of its part's light: the row's light counts twice, as the game's
+// light row of 1 lights a colour to 256, twice the picture as it is (the lighting's colour rows are the tint, its
+// result the 16th of its sum).
+fn part_lit(normal: vec3<f32>, light: PartLight) -> f32 {
+    return light.round + 2.0 * max(dot(normal, light.row), 0.0);
+}
+
+// The game's light for the part of a character whose middle is at `centre` (Version 1's gfx/mesh.rs `draw_lit_model`,
+// `set_point_light`, `set_directional_light`, `set_model_colour`). Everything is faded by the fog at the part's middle
+// first (`part_fade`). A point light: its shade worked out once at the middle, facing the light, halved, at most the
+// brightest, then faded; a quarter of that, at most 40, goes with the ambient light into the colour the part takes
+// whichever way it faces (the game's back colour, faded again with it); the rest lights it by how squarely it faces the
+// way from its middle to the light (the game's light row, each of its parts held at 1.4). A light from one way: its
+// strength, faded and halved into the row.
+fn character_light(centre: vec3<f32>) -> PartLight {
     let fade = part_fade(centre);
     let ambient = view.game_light.x * fade;
     switch light_kind() {
@@ -754,14 +795,13 @@ fn character_light(normal: vec3<f32>, centre: vec3<f32>) -> f32 {
             // (`POINT_LIGHT`) the card's compiler worked the two together, and with the fog on and the light neither
             // at its brightest nor out, the light over Harry's base moved by a step of the HDR picture: Nov 24, the
             // flashlight switched off and on in the infirmary.)
-            return held(held(ambient) + held(around / 128.0 * fade)) + 2.0 * max(dot(normal, row), 0.0);
+            return PartLight(row, held(held(ambient) + held(around / 128.0 * fade)));
         }
         case 2u: {
-            let row = -view.light_direction.xyz * view.game_light.z * fade * 0.5;
-            return ambient + 2.0 * max(dot(normal, row), 0.0);
+            return PartLight(-view.light_direction.xyz * view.game_light.z * fade * 0.5, ambient);
         }
         default: {
-            return ambient;
+            return PartLight(vec3<f32>(0.0), ambient);
         }
     }
 }
@@ -782,6 +822,20 @@ fn part_centre(draw: Draw) -> vec3<f32> {
         return vec3<f32>(bone.row0.w, bone.row1.w, bone.row2.w);
     }
     return vec3<f32>(draw.world0.w, draw.world1.w, draw.world2.w);
+}
+
+// The middle of the part whose light a character's corner takes: the part the corner belongs to. A face stitched across
+// a joint has corners of two parts, and the game lights each part's corners once, as that part is drawn, in that part's
+// light; the parts drawn after it take the lit corners as they are (Version 1's gfx/mesh.rs `light_normals` into the
+// slots `draw_lit_mesh` reads), so two faces that meet on a joint have one light along it. (A corner and its facing
+// always come from one part: docs/notes/shared-corners.md.) With no light the game gives the whole part it draws one
+// colour (`set_model_colour`): the middle of the part drawn.
+fn corner_centre(corner: Corner, draw: Draw) -> vec3<f32> {
+    if light_kind() == 0u {
+        return part_centre(draw);
+    }
+    let own = system_of(corner.bone, draw);
+    return vec3<f32>(own.row0.w, own.row1.w, own.row2.w);
 }
 
 // The game's own shade of a surface's corner at `world` facing `normal` (128 = as it is, without the tint), by the
@@ -864,8 +918,8 @@ fn game_corner(corner: Corner, draw: Draw, world: vec3<f32>, normal: vec3<f32>, 
         }
         case 1u: {
             // A character as the game lights one, at the corner.
-            let centre = part_centre(draw);
-            let light = character_light(normal, centre);
+            let centre = corner_centre(corner, draw);
+            let light = part_lit(normal, character_light(centre));
             lit = base * view.tint.rgb * light;
             let alone = view.game_light.x * part_fade(centre);
             unlit = base * view.tint.rgb * min(light, alone);
@@ -1525,6 +1579,8 @@ fn fs_lay(@builtin(position) at: vec4<f32>) {
 // - over: the scene's colour as it would be with no cut at white (a texel times its corner colour past 255, an add
 //   past white), so over less the scene is the light the game's drawing put past white; a: the pixel shows a world
 //   surface (a room, a model, a character, a lit item: what Bright surfaces lifts), a light layer leaving it as it was.
+//   Dust in the air over a world surface (`over_add`) leaves the colour as it was and makes a 2 to the power of the
+//   light it added (1: none), so the final pass lifts the surface as without it (hdr.wgsl `under_dust`).
 // - layer: the share of the lights the game draws as their own layer (the flashlight's flare, a flame...); a: the
 //   Glow of the brightest kind of light in it.
 // - lit: the share of the frame's light source in a lit surface's colour (its colour less the colour lit only to the
@@ -1747,6 +1803,17 @@ fn halved(c: vec3<f32>) -> vec3<f32> {
     return max(c - vec3<f32>(4.0 / WHITE), vec3<f32>(0.0));
 }
 
+// What an added (or subtracted) draw lays on the over picture: its colour `o`, the pixel's mark (a) left as it is. Dust
+// (`Draw::light.w` below 0, its colour `c` in the scene) lays no colour there but leaves in the mark how much it added:
+// an add's a is multiplied by 1 plus the a laid (renderer.rs `DUSTED`), so a world surface's 1 becomes 2 to the power
+// of all the dust over it, whatever the order, and where there is no world surface (0) nothing is kept.
+fn over_add(d: u32, c: vec3<f32>, o: vec3<f32>) -> vec4<f32> {
+    if draws[d].light.w < -0.5 {
+        return vec4<f32>(vec3<f32>(0.0), exp2(max(c.r, max(c.g, c.b))) - 1.0);
+    }
+    return vec4<f32>(o, 0.0);
+}
+
 // `fs_blend`'s, and the pictures beside it added to (subtracted from) alike.
 @fragment
 fn fs_blend_hdr(seen: Seen) -> LitBlended {
@@ -1762,7 +1829,7 @@ fn fs_blend_hdr(seen: Seen) -> LitBlended {
     }
     var out: LitBlended;
     out.scene = vec4<f32>(c, 0.0);
-    out.over = vec4<f32>(o, 0.0);
+    out.over = over_add(seen.draw, c, o);
     out.layer = vec4<f32>(select(vec3<f32>(0.0), c, light_layer(seen.draw)), l.layer.a);
     out.lit = vec4<f32>(0.0);
     return out;

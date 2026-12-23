@@ -15,16 +15,20 @@
 //! it joins without a seam; then back again, and so on), as real set at its real depth, lit and fogged as its room.
 //!
 //! Two kinds, kept apart (`Kind`):
-//! - `Sides`: a piece for the wide picture's sides alone. With Widescreen on alone; handed over as a room shown only in
-//!   the picture's sides (`Frame::hand_room_beside`): the renderer cuts it at the game's own screen's sides, pixel for
-//!   pixel, so the picture's middle, the game's 4:3, is never drawn over. Nothing read or made with Widescreen off.
+//! - `Sides`: a piece for the wide picture's sides alone, handed over as a room shown only in the picture's sides
+//!   (`Frame::hand_room_beside`): the renderer cuts it at the game's own screen's sides, pixel for pixel, so the
+//!   picture's middle, the game's 4:3, is never drawn over. Made with Widescreen off too, and then left out of the step
+//!   as it is drawn (`Frame::fit`): so it is there at once where Widescreen is switched on, on the game shown behind a
+//!   settings page too (screens/show_game.rs).
 //! - `Whole`: a hole in the set mended for every picture, with Widescreen off too (the owner's choice, Dec 12: a
 //!   deliberate change of ours from the original, docs/plan/what-we-changed.md). Handed over as a room that mends
 //!   (`Frame::hand_room_mended`), drawn everywhere.
 //! Either way for the drawing alone: the chunk's own converted mesh is read for the drawing (`Loads::request_drawn`:
 //! never the file queue, never waited for), the pieces are made from its faces once and handed to the drawing as
 //! records made in memory (`Loads::hand_made`); nothing of them reaches the game's rules, casts a shadow or is part of
-//! the game's question about a pixel. A piece has no baked grounding.
+//! the game's question about a pixel. A piece has no baked grounding of its own: it takes its face's, read back into the
+//! face as its picture is (`Frame::shade_as`), so under the Grounding it is as dark as the surface it carries on and no
+//! edge shows where it begins.
 //!
 //! The places are the owner's verdicts on the scans (work/wide-scan, work/wide-scan-2: fix these; the windows, the
 //! open fog, the hospital's entrance, Nowhere's dark ends and the house's two halls stay), not a tuned look: each row
@@ -32,10 +36,11 @@
 //! such surfaces by itself is not built: docs/notes/widescreen-fixes.md, "A rule instead of the list".
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use engine::assets::{Mesh, MeshPart};
 use engine::loads::{LoadId, Loads};
-use engine::scene::{Frame, MeshName, Room};
+use engine::scene::{Frame, MeshName, Room, Shade};
 
 use super::meshes;
 
@@ -129,11 +134,12 @@ const CARRIES: [Carry; 19] = [
 /// How far from its plane, its box or its end a face's corner may lie (metres: the meshes' corners are whole 256ths).
 const ON_IT: f32 = 0.01;
 
-/// A piece made: its mesh's name and the groups its surfaces are of.
+/// A piece made: its mesh's name, the groups its surfaces are of, and whose baked grounding it takes, corner by corner.
 #[derive(Clone, Debug)]
 struct Made {
     mesh: MeshName,
     groups: Vec<u16>,
+    shade: Arc<Shade>,
 }
 
 /// A chunk's pieces: its mesh being read; made (one of each kind it has rows for, and whether a step has passed since:
@@ -151,16 +157,15 @@ pub(super) struct Carried {
     pieces: HashMap<&'static str, Piece>,
 }
 
-/// Chunk `name` as the rows name it, when it has a row to make now: a hole mended, or (with Widescreen on, `wide`) a
-/// surface carried on for the sides.
-fn carried(name: &str, wide: bool) -> Option<&'static str> {
-    CARRIES.iter().filter(|c| wide || c.kind == Kind::Whole).flat_map(|c| c.chunks.iter().copied()).find(|&c| c == name)
+/// Chunk `name` as the rows name it, when it has a row.
+fn carried(name: &str) -> Option<&'static str> {
+    CARRIES.iter().flat_map(|c| c.chunks.iter().copied()).find(|&c| c == name)
 }
 
 /// The pieces of the chunks around (`names`) kept: each one's mesh read for the drawing alone, and its pieces of both
-/// kinds made from it once it is in. A chunk whose rows are all for the sides is left alone with Widescreen off.
-pub(super) fn keep<'a>(c: &mut Carried, names: impl Iterator<Item = &'a str>, loads: &mut Loads, wide: bool) {
-    for name in names.filter_map(|n| carried(n, wide)) {
+/// kinds made from it once it is in.
+pub(super) fn keep<'a>(c: &mut Carried, names: impl Iterator<Item = &'a str>, loads: &mut Loads) {
+    for name in names.filter_map(carried) {
         match c.pieces.get_mut(name) {
             None => {
                 let load = loads.request_drawn::<Mesh>(meshes::room_mesh(name).as_str());
@@ -170,10 +175,10 @@ pub(super) fn keep<'a>(c: &mut Carried, names: impl Iterator<Item = &'a str>, lo
                 let piece = match loads.take::<Mesh>(*load) {
                     Some(mesh) => {
                         let mut made = |kind: Kind, tail: &str| {
-                            let (piece, groups) = piece_of(name, kind, &mesh)?;
+                            let (piece, groups, corners) = piece_of(name, kind, &mesh)?;
                             let made = format!("{}.{tail}", meshes::room_mesh(name).as_str());
                             loads.hand_made(&made, piece);
-                            Some(Made { mesh: MeshName::new(&made), groups })
+                            Some(Made { mesh: MeshName::new(&made), groups, shade: Arc::new(Shade { mesh: meshes::room_mesh(name), corners }) })
                         };
                         match (made(Kind::Sides, "carried-on"), made(Kind::Whole, "mended")) {
                             (None, None) => Piece::None,
@@ -192,25 +197,28 @@ pub(super) fn keep<'a>(c: &mut Carried, names: impl Iterator<Item = &'a str>, lo
 
 /// The pieces of the room shown at grid place (`x`, `z`), chunk `name`, handed over, each with those of its groups
 /// that are shown (a strip is of the group of the face it is laid past, and shown with it): the hole mended as a room
-/// that mends; the piece for the sides as a room shown only in the picture's sides, with Widescreen on a picture wider
-/// than the game's screen (`wide`).
-pub(super) fn hand_over(c: &Carried, name: &str, x: i32, z: i32, shown: &[u16], wide: bool, scene: &mut Frame) {
+/// that mends; the piece for the sides as a room shown only in the picture's sides.
+pub(super) fn hand_over(c: &Carried, name: &str, x: i32, z: i32, shown: &[u16], scene: &mut Frame) {
     let Some(Piece::Made { sides, whole, ready: true }) = c.pieces.get(name) else { return };
     let room = |made: &Made, id| {
         let groups: Vec<u16> = made.groups.iter().copied().filter(|g| shown.contains(g)).collect();
         (!groups.is_empty()).then(|| Room { id, mesh: made.mesh.clone(), world: super::chunk_world(x, z), groups })
     };
-    if let Some(room) = whole.as_ref().and_then(|made| room(made, meshes::mended_id(x, z))) {
+    if let Some(made) = whole && let Some(room) = room(made, meshes::mended_id(x, z)) {
         scene.hand_room_mended(room);
+        scene.shade_as(&made.shade);
     }
-    if let Some(room) = sides.as_ref().filter(|_| wide).and_then(|made| room(made, meshes::carried_id(x, z))) {
+    if let Some(made) = sides && let Some(room) = room(made, meshes::carried_id(x, z)) {
         scene.hand_room_beside(room);
+        scene.shade_as(&made.shade);
     }
 }
 
-/// A face's corner: its place, normal, place in its picture, shade and stack.
+/// A face's corner: its place, normal, place in its picture, shade and stack; and its place in the face's baked
+/// grounding, as shares of the corners the face has in the chunk's mesh (`Face::of`).
 #[derive(Clone, Copy, Debug)]
 struct Corner {
+    g: [f32; 4],
     p: [f32; 3],
     n: [f32; 3],
     t: [f32; 2],
@@ -219,9 +227,11 @@ struct Corner {
 }
 
 /// A face: its part's material and place in the order, its group (a strip's: the group of the face it is laid past),
-/// its corners (a quad's four: its halves are 0-1-2 and 2-1-3).
+/// its corners (a quad's four: its halves are 0-1-2 and 2-1-3), and the numbers of its corners in the chunk's mesh (a
+/// strip's: those of the face it mirrors; a triangle's third twice).
 #[derive(Clone, Debug)]
 struct Face {
+    of: [u32; 4],
     material: u32,
     behind: u8,
     group: u16,
@@ -244,7 +254,8 @@ fn unit(a: [f32; 3]) -> [f32; 3] {
     a.map(|v| v / dot(a, a).sqrt())
 }
 
-/// The piece of kind `kind` of chunk `name` made from its mesh `mesh`, and the groups its surfaces are of. For each of
+/// The piece of kind `kind` of chunk `name` made from its mesh `mesh`, the groups its surfaces are of, and for each of its
+/// corners the mesh's corners its baked grounding is read between (`Shade::corners`). For each of
 /// the chunk's rows of that kind, in their order: the faces lying in the row's plane (or, with no plane, holding its
 /// way) inside its box (whole faces: a quad's two halves together), of the mesh and of the strips laid by the rows
 /// before; the farthest they reach along the way is the surface's end, and how far they reach back from it the row's
@@ -253,7 +264,8 @@ fn unit(a: [f32; 3]) -> [f32; 3] {
 /// out (mirrored at the edge), then back again for the next strip, so a notch in the row (an arch) is not carried
 /// over; its corners keep the edge's shades and normals, and it faces the way its face does (the facing rule sees it
 /// from the same side). None when no strip is laid.
-fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
+#[allow(clippy::type_complexity)]
+fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>, Vec<[(u32, f32); 4]>)> {
     let mut groups: Vec<u16> = Vec::new();
     let mut laid: Vec<Face> = Vec::new();
     let corner = |i: u32| -> Option<Corner> {
@@ -264,6 +276,7 @@ fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
             t: std::array::from_fn(|k| mesh.places.get(i * 2 + k).copied().unwrap_or(0.0)),
             c: std::array::from_fn(|k| mesh.colours.get(i * 4 + k).copied().unwrap_or(128)),
             stack: mesh.stacks.get(i).copied().unwrap_or(0),
+            g: [0.0; 4],
         })
     };
     for carry in CARRIES.iter().filter(|c| c.kind == kind && c.chunks.contains(&name)) {
@@ -294,8 +307,9 @@ fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
                 if !corner(a).is_some_and(|c| on_it(c.p)) {
                     continue;
                 }
-                let Some(corners) = [Some(a), Some(b), Some(c), d].into_iter().flatten().map(corner).collect::<Option<Vec<Corner>>>() else { continue };
-                let face = Face { material: part.material, behind: part.behind, group: part.group, corners };
+                let Some(mut corners) = [Some(a), Some(b), Some(c), d].into_iter().flatten().map(corner).collect::<Option<Vec<Corner>>>() else { continue };
+                corners.iter_mut().enumerate().for_each(|(k, c)| c.g[k] = 1.0);
+                let face = Face { of: [a, b, c, d.unwrap_or(c)], material: part.material, behind: part.behind, group: part.group, corners };
                 if taken(&face) {
                     found.push(face);
                 }
@@ -330,6 +344,8 @@ fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
             let (b1, b2) = (dot(e1, back), dot(e2, back));
             let (alpha, beta) = ((b1 * a22 - b2 * a12) / det, (b2 * a11 - b1 * a12) / det);
             let run: [f32; 2] = std::array::from_fn(|k| alpha * (c1.t[k] - c0.t[k]) + beta * (c2.t[k] - c0.t[k]));
+            // (And its baked grounding, laid over the face as its picture is.)
+            let shade_run: [f32; 4] = std::array::from_fn(|k| alpha * (c1.g[k] - c0.g[k]) + beta * (c2.g[k] - c0.g[k]));
             let facing = cross(e1, e2);
             // Its edges, round the face (a quad's corners go 0, 1, 3, 2).
             let round: &[(usize, usize)] = if face.corners.len() == 4 { &[(0, 1), (1, 3), (3, 2), (2, 0)] } else { &[(0, 1), (1, 2), (2, 0)] };
@@ -352,10 +368,11 @@ fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
                     let moved = |c: Corner, out: f32, read: f32| Corner {
                         p: std::array::from_fn(|k| c.p[k] + along[k] * out),
                         t: std::array::from_fn(|k| c.t[k] + run[k] * read),
+                        g: std::array::from_fn(|k| c.g[k] + shade_run[k] * read),
                         ..c
                     };
                     let corners = vec![moved(a, near, read_near), moved(b, near, read_near), moved(a, far, read_far), moved(b, far, read_far)];
-                    laid.push(Face { material: face.material, behind: face.behind, group: face.group, corners });
+                    laid.push(Face { of: face.of, material: face.material, behind: face.behind, group: face.group, corners });
                 }
             }
         }
@@ -367,6 +384,7 @@ fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
     // and shown with it).
     let mut out = Mesh { materials: mesh.materials.clone(), ..Mesh::default() };
     let mut runs: Vec<(u32, u8, u16, Vec<u32>)> = Vec::new();
+    let mut shade: Vec<[(u32, f32); 4]> = Vec::new();
     for face in &laid {
         let at = match runs.iter().position(|r| r.0 == face.material && r.1 == face.behind && r.2 == face.group) {
             Some(at) => at,
@@ -382,6 +400,7 @@ fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
             out.places.extend(c.t);
             out.colours.extend(c.c);
             out.bones.push(0);
+            shade.push(std::array::from_fn(|k| (face.of[k], c.g[k])));
             if !mesh.stacks.is_empty() {
                 out.stacks.push(c.stack);
             }
@@ -396,7 +415,7 @@ fn piece_of(name: &str, kind: Kind, mesh: &Mesh) -> Option<(Mesh, Vec<u16>)> {
         out.bounds[k] = out.positions.iter().skip(k).step_by(3).copied().fold(f32::INFINITY, f32::min);
         out.bounds[k + 3] = out.positions.iter().skip(k).step_by(3).copied().fold(f32::NEG_INFINITY, f32::max);
     }
-    Some((out, groups))
+    Some((out, groups, shade))
 }
 
 #[cfg(test)]
@@ -430,7 +449,7 @@ mod tests {
     /// piece for the sides: the chunk has no hole mended.
     #[test]
     fn a_strip_is_laid_past_the_end_edge_with_the_picture_mirrored() {
-        let (piece, groups) = piece_of("THRFB07", Kind::Sides, &wall()).expect("the piece");
+        let (piece, groups, shade) = piece_of("THRFB07", Kind::Sides, &wall()).expect("the piece");
         assert_eq!(groups, vec![1]);
         assert_eq!(piece.positions.len(), 4 * 3, "one strip");
         assert_eq!(piece.parts, vec![MeshPart { material: 0, first: 0, count: 6, group: 1, behind: 0 }], "of its face's group");
@@ -443,6 +462,12 @@ mod tests {
             let past_it = near(p[0], 12.0) && near(p[2], 24.0) && near(t[0], 31.0);
             assert!(on_edge || past_it, "corner {i}: {p:?} {t:?}");
             assert!(near(t[1], -p[1] * 31.0), "the picture up the wall as the wall's: {p:?} {t:?}");
+            // (Its baked grounding is the square's own, mirrored as the picture: on the edge the edge's corner's, a width past
+            // it the corner's at the square's far side, as high up.)
+            let of = wall();
+            let read: [f32; 3] = std::array::from_fn(|k| shade[i].iter().map(|&(n, share)| share * of.positions[n as usize * 3 + k]).sum());
+            let mirrored = if on_edge { p } else { [14.0, p[1], 22.0] };
+            assert!((0..3).all(|k| near(read[k], mirrored[k])) && shade[i].iter().all(|&(n, _)| (4..8).contains(&n)), "corner {i}: {p:?} shaded as {read:?}");
         }
         // (Its first triangle turns the way the wall's does: the same side faces.)
         let turn = |m: &Mesh, t: &[u32]| {
@@ -453,7 +478,33 @@ mod tests {
         assert_eq!(piece.indices, vec![0, 1, 2, 2, 1, 3], "a quad: its halves 0-1-2 and 2-1-3");
         assert!(piece_of("THRFB07", Kind::Whole, &wall()).is_none(), "no hole mended in the yard's chunk");
         assert!(piece_of("THR0000", Kind::Sides, &wall()).is_none(), "a chunk with no surface carried on");
-        assert_eq!(carried("THRFB07", false), None, "a piece for the sides: nothing with Widescreen off");
-        assert_eq!(carried("THRFB07", true), Some("THRFB07"));
+        assert_eq!((carried("THRFB07"), carried("THR0000")), (Some("THRFB07"), None));
+    }
+
+    /// The yard's piece from its chunk's record: handed over beside its room whatever the picture's width, for a picture
+    /// wider than the game's screen alone, so that one drawn on that screen has none of it.
+    #[test]
+    fn a_piece_for_the_sides_is_handed_whatever_the_width() {
+        let dir = std::env::temp_dir().join(format!("sh-carried-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        engine::named::write_record(&dir, "THRFB07", &mut wall()).unwrap();
+        let (mut c, mut loads) = (Carried::default(), Loads::new(&dir));
+        loads.wait_for_drawn();
+        for _ in 0..3 {
+            keep(&mut c, ["THRFB07", "THR0000"].into_iter(), &mut loads);
+            loads.settle();
+        }
+        let mut scene = Frame::default();
+        hand_over(&c, "THRFB07", 3, 7, &[1], &mut scene);
+        hand_over(&c, "THR0000", 3, 7, &[1], &mut scene);
+        assert_eq!((scene.rooms.len(), scene.beside.clone()), (1, vec![meshes::carried_id(3, 7)]));
+        let mut game = scene.clone();
+        game.fit(320);
+        assert!(game.rooms.is_empty() && game.beside.is_empty());
+        scene.fit(321);
+        assert_eq!(scene.beside, [meshes::carried_id(3, 7)]);
+        assert!(game.shaded_as.is_empty());
+        assert!(matches!(&scene.shaded_as[..], [(id, shade)] if *id == meshes::carried_id(3, 7) && shade.mesh.as_str() == "meshes/THRFB07" && shade.corners.len() == 4));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

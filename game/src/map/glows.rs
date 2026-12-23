@@ -16,8 +16,10 @@
 //! fades a glow's colour once for all its quads, by the fog at the glow's point (`unlit_colour`: the colour handed is
 //! that one), and lays the fog's colour over each quad by the fog at the quad's own depth, as over any see-through
 //! shape: the renderer's, from the handed fog values (scene.wgsl `written`). Every quad is a shaded, textured shape,
-//! which the game dithers. The near cull (half a metre) and the far cull at the draw table's end were the console's
-//! way to draw them: gone (the depth buffer). The light's own colour on a lit glow (light kinds 1 and 2, from its
+//! which the game dithers. A quad whose place is not more than half a metre before the camera is left out, by the game's
+//! own test (`before_the_camera`): so a camera the game puts inside a tree's leaves looks out past them (the
+//! reservoir's gate breaking open; docs/notes/leaves-at-the-camera.md). The far cull at the draw table's end was the
+//! console's: gone (the depth buffer). The light's own colour on a lit glow (light kinds 1 and 2, from its
 //! four normals) is the renderer's, from the handed light.
 //!
 //! Facts: the translation's gfx/fx/billboard.rs:87-100 (the places), :109-287 (the drawing), gfx/world.rs:111-120
@@ -93,12 +95,16 @@ pub(super) fn hand_over(
 ) {
     let (Some(places), Some(true)) = (&glows.places, glows.made) else { return };
     let Some(k) = tables.kinds.get(kind) else { return };
-    let across = across_view(view);
+    let across = view.across();
     let colour = scene::tint_from_bytes(unlit_colour(light, view, point));
     let (l, t, r, b) = (k.left as f32, k.top as f32, k.right as f32, k.bottom as f32);
     let first = k.first_quad as usize;
+    let point_depth = view_depth(view, point);
     for i in 0..k.count as usize {
         let (Some(q), Some(place)) = (tables.quads.get(first + i), places.get(first + i)) else { continue };
+        if !before_the_camera(point_depth.wrapping_add(maths::rotate(&view.world_to_view.rotation, *place)[2])) {
+            continue;
+        }
         let centre: [i32; 3] = std::array::from_fn(|c| (point[c] >> 4).wrapping_add(place[c]));
         let corners = quad_corners(q.half_width as f32, q.height as f32).map(|(x, y)| {
             std::array::from_fn(|c| scene::metres_from_256ths(centre[c]) + (across[c][0] * x + across[c][1] * y) / 256.0)
@@ -124,28 +130,26 @@ pub(super) fn hand_over(
     }
 }
 
+/// The view depth of the world place `point` (1/4096 metre), in 1/256 metre.
+fn view_depth(view: &View, point: Vector) -> i32 {
+    let turned = maths::rotate(&view.world_to_view.rotation, point.map(|c| c >> 4));
+    turned[2].wrapping_add(view.world_to_screen_move()[2])
+}
+
+/// The game's nearest view depth for a quad, in 1/64 metre: it draws only those deeper (Version 1's
+/// gfx/fx/billboard.rs `draw`, `depth > 32`).
+const NEAREST: i32 = 32;
+
+/// Whether the game draws a quad whose place is at view depth `depth` (1/256 metre): its depth in whole 1/64 metres is
+/// over `NEAREST`.
+fn before_the_camera(depth: i32) -> bool {
+    depth >> 2 > NEAREST
+}
+
 /// A quad's corners across the view (x right, y down, the quad's own units): top (0, -2 height), right (half width,
 /// -height), left (-half width, -height), bottom (0, 0).
 fn quad_corners(half_width: f32, height: f32) -> [(f32, f32); 4] {
     [(0.0, -2.0 * height), (half_width, -height), (-half_width, -height), (0.0, 0.0)]
-}
-
-/// The world's ways across the view: the world move of one unit of the view's x and of its y (world to view turned
-/// back, its aspect with it), row c the world axis c.
-fn across_view(view: &View) -> [[f32; 2]; 3] {
-    let m = scene::rotation_from_q12(view.world_to_view.rotation).map(|r| r.map(|v| v as f64));
-    let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-    if det.abs() < 1e-12 {
-        return [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]];
-    }
-    // Entry (r, c) of the inverse: the cofactor of (c, r) over the determinant.
-    let inverse = |r: usize, c: usize| {
-        let (r1, r2) = ((c + 1) % 3, (c + 2) % 3);
-        let (c1, c2) = ((r + 1) % 3, (r + 2) % 3);
-        (m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]) / det
-    };
-    std::array::from_fn(|r| [inverse(r, 0) as f32, inverse(r, 1) as f32])
 }
 
 /// A glow's colour with no light on it: the world's tint by the ambient light, each channel, and in the fog faded by
@@ -153,9 +157,7 @@ fn across_view(view: &View) -> [[f32; 2]; 3] {
 /// (without the fog's intensity). One colour for every quad of the glow, each step held to a byte.
 fn unlit_colour(light: &WorldLight, view: &View, point: Vector) -> [u8; 3] {
     let left = light.fog.on.then(|| {
-        let turned = maths::rotate(&view.world_to_view.rotation, point.map(|c| c >> 4));
-        let depth = turned[2].wrapping_add(view.world_to_screen_move()[2]);
-        4096 - ((light.fog.at(depth.wrapping_shl(4)) as i32) << 4)
+        4096 - ((light.fog.at(view_depth(view, point).wrapping_shl(4)) as i32) << 4)
     });
     std::array::from_fn(|i| {
         let c = ((light.tint[i] as i32).wrapping_mul(light.ambient) >> 12) as u8;
@@ -260,6 +262,20 @@ mod tests {
         scene.items.clear();
         hand_over(&mut scene, &g, &t, 2, [0, 0, 768 << 4], &light, &view, &|q| Id::of(9, q as u64));
         assert_eq!(scene.items[0].colour, scene::tint_from_bytes([64, 32, 16]));
+    }
+
+    /// The game's near test, a quad at a time by its own place (not its glow's point): over 32 in 1/64 metre is drawn
+    /// (131 of 256: 32, left out; 132: 33, drawn), nearer or behind the camera is not; each keeps its own id.
+    #[test]
+    fn a_quad_at_the_camera_is_left_out() {
+        let (view, light) = view_and_light();
+        let mut t = tables();
+        t.kinds[1].count = 4;
+        let g = Glows { places: Some(vec![[0, 0, -9], [0, 0, -8], [0, 0, -400], [0, 0, 100]]), ..glows() };
+        t.quads = vec![t.quads[0].clone(); 4];
+        let mut scene = Frame::default();
+        hand_over(&mut scene, &g, &t, 1, [0, 0, 140 << 4], &light, &view, &|q| Id::of(9, q as u64));
+        assert_eq!(scene.items.iter().map(|i| i.id).collect::<Vec<_>>(), [Id::of(9, 1), Id::of(9, 3)]);
     }
 
     /// Nothing before the glow picture is in, nothing when it is missing; a kind's quads one item each.

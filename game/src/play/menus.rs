@@ -109,6 +109,7 @@ pub(crate) fn load_status_screen(w: &mut World, s: &mut Services<'_>) {
         screens::inventory::prepare(w, s);
         let map = w.save.map;
         crate::items::files::read_map_item_models(w, s, map);
+        crate::items::view::read_shown_models(w, s);
         states::next_game_step(w);
     }
     effects::motion_blur(w, s, BLUR_EVERY);

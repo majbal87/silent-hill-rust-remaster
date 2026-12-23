@@ -37,6 +37,16 @@ pub use blood::{Blood, Who};
 pub use lighter::{Lighter, read_flame};
 pub use slots::{Slot, Slots};
 
+/// The columns the game's heat maps (the endings' sparks, the shock's, the gathering light's: 41 cells of 8 pixels across
+/// its whole screen) gain on each side so that a wide picture's light goes on to its sides (Widescreen), where it ended on
+/// a straight upright edge: as many as the picture shows past the screen, and two, for the game's maps begin up to a cell
+/// inside the screen and their outermost column is dimmer (the game's sum starts again there). Drawing alone: nothing but
+/// their drawing reads the maps, and they ask the game for no random number. None with Widescreen off or on a 4:3 screen.
+pub(crate) fn side_cells(w: &World) -> i32 {
+    let extra = w.drawn_columns() - engine::picture::GAME_COLUMNS as i32;
+    if extra <= 0 { 0 } else { (extra + 15) / 16 + 2 }
+}
+
 /// The kinds of the effects' ids in the scene (the game's own numbers for what its effects' draws are), each with the
 /// slot or particle number: stable from step to step.
 pub mod ids {
@@ -119,10 +129,11 @@ pub struct Effects {
 
 impl Effects {
     /// Every effect slot freed and the slots made `slots` many, the next slot the first; every pool of `pools` none
-    /// (effects.rs:402-412).
+    /// and every holder free (effects.rs:402-412).
     pub fn reset_to(&mut self, slots: usize, pools: usize) {
         self.slots.reset_to(slots);
         self.blood.reset_pools(pools);
+        self.blood.free_holders();
         self.map_fx.systems = 0;
     }
 }

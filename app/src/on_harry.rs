@@ -6,15 +6,18 @@
 //! (`on_harry.<item>` lines, the design's folder named first) and copies each picked design's folder into
 //! `on-harry/<design>/` here: item.txt, mesh.obj, placements.txt and picture.png. Only the folders the settings name are
 //! read; one that cannot be read is said and left out (that item is not drawn). A design not in the folder is the app's
-//! own copy of it when it carries one (inside.rs: the owner's picks).
+//! own when it carries one (inside.rs: the owner's picks). The app's own have no mesh.obj and picture.png: those two are
+//! the game's flashlight and radio, so they are made here, the same, from the player's prepared game (`made.txt` names
+//! the item: on_harry_made.rs).
 
 use std::path::Path;
 
 use engine::settings::Settings;
 use game::chars::on_harry::{DesignFiles, Rgba};
 
-/// The designs the settings' `on_harry.` lines name, read from `folder`.
-pub fn read(settings: &Settings, folder: &Path) -> Vec<DesignFiles> {
+/// The designs the settings' `on_harry.` lines name, read from `folder` (the app's own made from the game prepared under
+/// `data`).
+pub fn read(settings: &Settings, folder: &Path, data: &Path) -> Vec<DesignFiles> {
     let mut out: Vec<DesignFiles> = Vec::new();
     for (key, line) in settings.under("on_harry.") {
         let id = line.split('|').next().unwrap_or("").trim();
@@ -22,7 +25,7 @@ pub fn read(settings: &Settings, folder: &Path) -> Vec<DesignFiles> {
         if !plain || out.iter().any(|d| d.id == id) {
             continue;
         }
-        match design(&crate::inside::or_carried(folder.join(id), &format!("on-harry/{id}")), id) {
+        match design(&crate::inside::or_carried(folder.join(id), &format!("on-harry/{id}")), id, data) {
             Ok(d) => out.push(d),
             Err(e) => eprintln!("[on harry] {key}: {e}: not drawn"),
         }
@@ -30,9 +33,13 @@ pub fn read(settings: &Settings, folder: &Path) -> Vec<DesignFiles> {
     out
 }
 
-fn design(dir: &Path, id: &str) -> Result<DesignFiles, String> {
+fn design(dir: &Path, id: &str, data: &Path) -> Result<DesignFiles, String> {
     let text = |f: &str| std::fs::read_to_string(dir.join(f)).map_err(|e| format!("{}: {e}", dir.join(f).display()));
-    Ok(DesignFiles { id: id.to_string(), item: text("item.txt")?, mesh: text("mesh.obj")?, placements: text("placements.txt")?, picture: png(&dir.join("picture.png"))? })
+    let (mesh, picture) = match text("made.txt") {
+        Ok(made) if !dir.join("mesh.obj").exists() => crate::on_harry_made::make(data, &made)?,
+        _ => (text("mesh.obj")?, png(&dir.join("picture.png"))?),
+    };
+    Ok(DesignFiles { id: id.to_string(), item: text("item.txt")?, mesh, placements: text("placements.txt")?, picture })
 }
 
 /// A PNG as RGBA (a palette's or grey's widened, its alpha kept: 0 a hole).

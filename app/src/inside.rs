@@ -3,24 +3,28 @@
 
 //! What the app carries inside itself (the owner, Dec 1: "it carries all of the things inside it... it should be inside
 //! the game"): everything his Efficient game uses that does not come from the disc, so on a Mac with only the app and
-//! the player's own game it looks, sounds and feels as his does. In the app's bundle at `Contents/Resources/inside/`
+//! the player's own game it looks, sounds and feels as his does. Nothing in it is the game's own: the models and
+//! pictures of Harry's flashlight and radio and the paper maps' finer pictures are made from the player's prepared game
+//! (on_harry_made.rs, made_maps.rs). In the app's bundle at `Contents/Resources/inside/`
 //! (the tree's app/inside/, put there by tools/pack-app.sh):
 //! - `settings.txt`: his look, effect and feel values (Black Level, the fires, HDR, jitter, grounding, lighting, the
 //!   frame rate, the picture's rows, possessed Cybil's design, the picks of Harry's flashlight and radio) and his full
 //!   screen at the start (the owner, Dec 1: "it should launch as a game": the Mac's Game Mode comes on only in full
 //!   screen), none of a player's own (the game's Options, its `game.` keys; the window's size). A new player's settings.txt starts as it
 //!   (`seed_settings`); from then on the player's file is the settings, as always.
-//! - `on-harry/<design>/`: the designs his picks name (on_harry.rs; a design's folder in the app folder first).
-//! - `feel-playing.txt`: the controller feel as he plays it (live.rs; SH Studio's copy first, where there is one).
-//! - `note.txt`: the X note's size and place (x_note.rs; SH Studio's first).
-//! - `maps/`: Clear Maps' finished pictures (clear_maps.rs; SH Studio's folder first in the window).
+//! - `on-harry/<design>/`: the designs his picks name (on_harry.rs; a design's folder in the app folder first): what each
+//!   is, its places on Harry, and `made.txt`, what its model and picture are made from.
+//! - `feel-playing.txt`, `note.txt`: the controller profile and X prompt.
+//!   The public app uses these copies even on a Mac used for editing the game.
 //! - `records/`: the finished grounding (grounding.rs): a prepared records folder's `grounding/` and
 //!   `grounding-objects/`, stamps included, and its `converted.txt` (the records they were traced from). A new
 //!   player's preparation puts them in instead of tracing them when they are exactly what this build would trace for the
 //!   player's records. Large, so never in the tree: tools/pack-app.sh copies them from a prepared records folder it is
 //!   given (none given: none carried, the preparation traces).
 //!
-//! A build run outside a bundle (the tree's target/release) carries none and reads what it read before.
+//! Clear Maps' own part (app/maps: our lettering, compasses, signs, arrows and words, and his looks) is in the program
+//! itself. A build run outside a bundle (the tree's target/release) carries nothing of this folder and uses the built-in
+//! defaults.
 
 use std::path::{Path, PathBuf};
 
@@ -42,6 +46,11 @@ pub fn folder() -> Option<PathBuf> {
 pub fn file(name: &str) -> Option<PathBuf> {
     let path = folder()?.join(name);
     path.exists().then_some(path)
+}
+
+/// The same bundled text is used by the window and replays. A missing file leaves the built-in default.
+pub fn text(name: &str) -> Option<String> {
+    std::fs::read_to_string(file(name)?).ok()
 }
 
 /// `path` when there is something there, else the carried `name` when carried, else `path` (as before: none there).

@@ -419,7 +419,8 @@ pub fn draw_harry(w: &mut World, s: &mut Services<'_>, fade: i16) {
 /// The item in Harry's hand drawn, as the game draws it with him and before him (gfx/chara_model.rs:505-528, :748-752):
 /// while he holds one and no script hid it (`harry::held_part`), model 0 of its model file on his hand bone's world
 /// system brought up to date now (the phone's the left hand, the rest the right), whether or not his own model is drawn
-/// this step, and whole: his fade dims only him. Nothing until his bones are set up.
+/// this step, and whole: his fade dims only him. Nothing until his bones are set up. Its model is on the card before it
+/// can be in his hand (`items::held::read_models`), so it is drawn in the very step it is taken in hand or shown.
 fn draw_held(w: &mut World) {
     let held = crate::harry::held_part(w);
     let World { chars, data, harry: h, clock, .. } = w;
@@ -508,6 +509,7 @@ pub fn hand_over(w: &World, s: &mut Services<'_>) {
                 whole: d.whole,
                 light: None,
                 with_character: true,
+                kept_seen: false,
             },
             cut: d.cut,
         });
@@ -643,7 +645,11 @@ fn swap_among(skeleton: &mut Skeleton, which: i32, all: &[i8], lists: &[&[i8]]) 
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
     use std::path::Path;
+    use std::rc::Rc;
+    use std::time::Duration;
 
     use super::*;
     use crate::chars::testing::{data, with_services, world};
@@ -756,6 +762,61 @@ mod tests {
             s.scene.models.len()
         });
         assert_eq!(later, 0, "only in its tick");
+    }
+
+    /// The card as the drawing's reader keeps it: a record asked is on it from the next step boundary on, for good.
+    #[derive(Clone, Default)]
+    struct Card(Rc<RefCell<(BTreeSet<String>, BTreeSet<String>)>>);
+
+    impl engine::loads::Drawing for Card {
+        fn ask(&self, name: &str) {
+            self.0.borrow_mut().0.insert(name.to_string());
+        }
+        fn made(&self, _: &str, _: Vec<u8>) {}
+        fn settle(&self, _: Duration) -> usize {
+            let (asked, on) = &mut *self.0.borrow_mut();
+            on.append(asked);
+            0
+        }
+    }
+
+    /// Whatever comes into Harry's hand is drawn in that very step, the first time and every time after, and is on the
+    /// card by then: never a step with the hand empty (each change once read its model again, 1.5.1's first form), never
+    /// an item named before it is read (1.5: a picture or more without it).
+    #[test]
+    fn an_item_is_in_hand_the_step_it_is_taken_and_read_before() {
+        use crate::items::held::{HELD_ITEMS, NOTHING, hold, show};
+        let mut d = data();
+        d.files = vec![crate::data::FileInfo::default(); 1505];
+        for (item, _, model) in HELD_ITEMS {
+            d.files[model as usize] = crate::data::FileInfo { folder: "ITEM".into(), name: format!("MODEL{item}"), ..Default::default() };
+        }
+        let mut w = world(d);
+        let card = Card::default();
+        with_services(Path::new("/nonexistent"), |s| {
+            s.loads.draw_with(Box::new(card.clone()));
+            crate::map::init_world(&mut w, s);
+            w.harry.bones.fit(11);
+            let mut in_hand = |w: &mut World, s: &mut Services<'_>, item: i32, want: bool| {
+                s.loads.settle();
+                w.clock.ticks += 1;
+                draw_harry(w, s, 0);
+                let mesh = w.chars.drawn.held.as_ref().map(|h| h.mesh.as_str().to_string());
+                assert_eq!(mesh, want.then(|| format!("meshes/ITEM-MODEL{item}.0")), "item {item} the step it is taken");
+                assert!(mesh.is_none_or(|m| card.0.borrow().1.contains(&m)), "item {item} read before it is drawn");
+            };
+            for _ in 0..2 {
+                for (item, _, _) in HELD_ITEMS {
+                    hold(&mut w.items, item);
+                    in_hand(&mut w, s, item, true);
+                }
+            }
+            show(&mut w, false);
+            in_hand(&mut w, s, NOTHING, false);
+            hold(&mut w.items, 160);
+            show(&mut w, true);
+            in_hand(&mut w, s, 160, true);
+        });
     }
 
     /// Nothing handed over for a model whose meshes are not made, nor in a later tick than the one drawn in; the

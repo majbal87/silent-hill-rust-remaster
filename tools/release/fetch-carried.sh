@@ -2,8 +2,8 @@
 # Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 # SPDX-License-Identifier: GPL-3.0-only
 
-# The two files the release app carries that are not made from the source, taken from Version 1.4's released image
-# (the public release's own download) and checked file by file against tools/release/carried.sha256:
+# The two files the release app carries that are not made from the source, taken from this version's image as built on a
+# Mac (tools/release/build.sh, the same commit) and checked file by file (tools/release/check-carried.sh):
 # - programs.pack: every drawing program of the game (our own shaders) compiled ahead to its first stage, so a player's
 #   Mac makes only the second (tools/pack-programs). Made from a build that is run with a prepared disc, on the
 #   graphics card: a GitHub runner has neither.
@@ -11,24 +11,34 @@
 #   version stamps) and converted.txt (the converter's version and the disc's size and checksum: no path, no name),
 #   traced once from the player's own disc by the app on the graphics card. A runner has no disc, and the game's data is
 #   never put on one.
-# Both are Version 1.4's, byte for byte (Version 1.5 carries the same files), so nothing is published here that the
-# 1.4 image does not already hold. When a later version changes either, its release states where the new files are
-# and this list is made anew.
+# Which version made which: the grounding and converted.txt are Version 1.4's byte for byte (1.5 carried them too, and
+# 1.5.1 does); the programs file is made anew whenever the drawing changed (1.5.1's own).
+# Where the image is: this version's own release (app/macos/VERSION names it). Before GitHub's first build of a version
+# the Mac's image is put on that release while it is still a draft (a draft is read with the run's token, by gh; a
+# published release by its address); once GitHub's own image has replaced it there (it holds the same two files), a later
+# build takes them from that. The image itself is not pinned, since either serves: every file taken from it is.
 # usage: sh tools/release/fetch-carried.sh <folder>    makes <folder>/programs.pack and <folder>/records/
-#        CARRIED_IMAGE=<a copy of the 1.4 image> takes that copy instead of downloading it (checked the same way).
+#        CARRIED_IMAGE=<a copy of the image> takes that copy instead of downloading it (checked the same way).
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:?usage: sh tools/release/fetch-carried.sh <folder>}
-url=https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.4/Silent-Hill-Rust-Remaster-1.4.dmg
-image_sha=c9176dc0ff24428099e656570e20dda4f1ed83bd8109fdde9550ed7d69dd0b86
+version=$(tr -d ' \n' < "$root/app/macos/VERSION")
+tag=v$version
+name=Silent-Hill-Rust-Remaster-$version.dmg
+repo=${GH_REPO:-majbal87/silent-hill-rust-remaster}
+url=https://github.com/$repo/releases/download/$tag/$name
 mkdir -p "$out"
-image=${CARRIED_IMAGE:-$out/Silent-Hill-Rust-Remaster-1.4.dmg}
+image=${CARRIED_IMAGE:-$out/$name}
 if [ -z "$CARRIED_IMAGE" ]; then
-  echo "fetch-carried: downloading $url" >&2
-  curl -fsSL --retry 3 -o "$image" "$url"
+  if [ -n "$GH_TOKEN" ] && command -v gh >/dev/null 2>&1; then
+    echo "fetch-carried: $name from the release $tag (a draft too), by gh" >&2
+    gh release download "$tag" -R "$repo" -p "$name" -O "$image" --clobber
+  else
+    echo "fetch-carried: downloading $url" >&2
+    curl -fsSL --retry 3 -o "$image" "$url"
+  fi
 fi
-echo "$image_sha  $image" | shasum -a 256 -c - >/dev/null || { echo "fetch-carried: $image is not Version 1.4's released image (sha256 $image_sha)" >&2; exit 1; }
-echo "fetch-carried: Version 1.4's image, sha256 $image_sha" >&2
+echo "fetch-carried: Version $version's image, sha256 $(shasum -a 256 "$image" | cut -d' ' -f1) (not pinned: each file taken from it is)" >&2
 mount=$(mktemp -d)
 ended() { hdiutil detach "$mount" -quiet 2>/dev/null || true; rmdir "$mount" 2>/dev/null || true; }
 trap ended EXIT
@@ -39,11 +49,5 @@ cp "$from/programs.pack" "$out/programs.pack"
 cp -R "$from/inside/records" "$out/records"
 ended; trap - EXIT
 [ -z "$CARRIED_IMAGE" ] && rm -f "$image"
-# Every file listed, each its own sha256, and no file more.
-( cd "$out" && sed 's#  inside/records/#  records/#' "$root/tools/release/carried.sha256" | shasum -a 256 -c --quiet - ) \
-  || { echo "fetch-carried: a carried file is not the pinned one" >&2; exit 1; }
-listed=$(wc -l < "$root/tools/release/carried.sha256" | tr -d ' ')
-found=$(( $(find "$out/records" -type f | wc -l) + 1 ))
-[ "$found" = "$listed" ] || { echo "fetch-carried: $found files carried, $listed listed" >&2; exit 1; }
-echo "fetch-carried: $listed files, each its pinned sha256 (tools/release/carried.sha256): programs.pack $(shasum -a 256 "$out/programs.pack" | cut -c1-16)…, records $(du -sh "$out/records" | cut -f1)" >&2
-echo "fetch-carried: NOT BUILT HERE, CARRIED: the precompiled drawing programs (programs.pack) and the grounding traced from the disc (records/), Version 1.4's files, byte for byte" >&2
+sh "$root/tools/release/check-carried.sh" "$out"
+echo "fetch-carried: NOT BUILT HERE, CARRIED: the precompiled drawing programs (programs.pack, $(shasum -a 256 "$out/programs.pack" | cut -c1-16)...) and the grounding traced from the disc (records/, $(du -sh "$out/records" | cut -f1)), from Version $version's image built on a Mac" >&2

@@ -72,7 +72,7 @@ const BEAM_ALONG: i32 = 256;
 const BEAM_ACROSS: i32 = 7;
 
 /// The heat map: 41 cells a row, 25 rows, 8 pixels square over 320 by 192 pixels; with a row above and below that its blur
-/// reads.
+/// reads. With Widescreen, as many more columns each side as span the picture (effects::side_cells).
 const HEAT_COLUMNS: i32 = 41;
 const HEAT_ROWS: i32 = 25;
 const HEAT_CELL: i32 = 8;
@@ -133,6 +133,10 @@ pub struct Glow {
     stage: i32,
     falloff: Vec<u8>,
     cells: Vec<u8>,
+    /// The points past the grid's two sides that a wide picture shows (Widescreen), `side` columns each side, row by row
+    /// (the left side's columns, then the right's): lit by the same sources, drawn over the screen and nothing else.
+    side: i32,
+    beside: Vec<u8>,
     sources: Vec<Source>,
     flash_radius: i32,
     flash_growth: i32,
@@ -142,6 +146,15 @@ pub struct Glow {
     centre: Vector,
     heat: Vec<u8>,
     motes: Vec<Mote>,
+    /// The heat map's columns added each side (Widescreen, drawing alone: effects::side_cells), set as it is cleared.
+    heat_side: i32,
+}
+
+impl Glow {
+    /// The heat map's columns: the game's 41 and those added each side.
+    fn heat_columns(&self) -> i32 {
+        HEAT_COLUMNS + 2 * self.heat_side
+    }
 }
 
 impl Glow {
@@ -222,6 +235,34 @@ fn add_glow(g: &mut Glow, x: i32, y: i32, radius: i32, strength: i32) {
             }
         }
     }
+}
+
+/// The same glow on the points beside the grid (`Glow::beside`): each as far into the disc as the grid's own next to it,
+/// stepped the same way; none past the disc's edge. (The grid's are the game's and are left as they are.)
+fn add_glow_beside(g: &mut Glow, x: i32, y: i32, radius: i32, strength: i32) {
+    let radius = radius.wrapping_mul(strength) >> 12;
+    if g.side == 0 || radius <= 0 {
+        return;
+    }
+    let (left, top) = (x + GRID_WIDTH / 2 - radius, y + GRID_HEIGHT / 2 - radius);
+    let into = |at: i32, edge: i32| {
+        let u = i64::from(at - edge) * 64 / i64::from(radius);
+        (0..i64::from(FALLOFF_SIDE)).contains(&u).then_some(u as i32).filter(|_| at >= edge)
+    };
+    for row in 0..ROWS {
+        let Some(v) = into(row * CELL, top) else { continue };
+        for k in 0..2 * g.side {
+            let Some(u) = into(beside_column(k, g.side) * CELL, left) else { continue };
+            let falloff = i32::from(g.falloff.get((v * FALLOFF_SIDE + u) as usize).copied().unwrap_or(0));
+            let cell = &mut g.beside[(row * 2 * g.side + k) as usize];
+            *cell = (i32::from(*cell) + (falloff.wrapping_mul(strength) >> 12)).clamp(0, 255) as u8;
+        }
+    }
+}
+
+/// The grid column that the `k`th point of a row of `Glow::beside` stands at: before the first, or past the last.
+fn beside_column(k: i32, side: i32) -> i32 {
+    if k < side { k - side } else { COLUMNS + k - side }
 }
 
 /// A free source, made on at scale 1.0 (the source list grows as asked).
@@ -438,6 +479,9 @@ pub(super) fn skip(w: &mut World) {
 /// nearer the bigger.
 fn gather_glows(w: &mut World, s: &mut Services<'_>, g: &mut Glow) {
     g.cells.iter_mut().for_each(|c| *c = 0);
+    g.side = columns_beside(w.drawn_columns());
+    g.beside.clear();
+    g.beside.resize((2 * g.side * ROWS) as usize, 0);
     for i in 0..g.sources.len() {
         if !g.sources[i].on {
             continue;
@@ -456,18 +500,33 @@ fn gather_glows(w: &mut World, s: &mut Services<'_>, g: &mut Glow) {
             let nearness = 4096 - depth * 4;
             let radius = maths::mul_fixed(source.size >> 8, nearness) >> 4;
             add_glow(g, seen.x as i16 as i32, seen.y as i16 as i32, radius, source.strength);
+            add_glow_beside(g, seen.x as i16 as i32, seen.y as i16 as i32, radius, source.strength);
         }
     }
 }
 
-/// Lets every lit grid point flicker: 2 darker, then 0-3 brighter at random.
+/// Lets every lit grid point flicker: 2 darker, then 0-3 brighter at random. A point beside the grid flickers with the
+/// one of its row a grid's width away, so it asks the game for no random number: how the game plays does not change.
 fn flicker(w: &mut World, g: &mut Glow) {
-    for cell in &mut g.cells {
+    let mut by = [0i32; (COLUMNS * ROWS) as usize];
+    for (cell, by) in g.cells.iter_mut().zip(&mut by) {
         if *cell != 0 {
             let random = w.random.next_15_bits();
-            *cell = (*cell as i32 - 2 + ((random & 0x30) >> 4)).clamp(0, 255) as u8;
+            *by = ((random & 0x30) >> 4) - 2;
+            *cell = (*cell as i32 + *by).clamp(0, 255) as u8;
         }
     }
+    for (n, cell) in g.beside.iter_mut().enumerate().filter(|(_, cell)| **cell != 0) {
+        let (row, k) = (n as i32 / (2 * g.side), n as i32 % (2 * g.side));
+        let like = beside_column(k, g.side).rem_euclid(COLUMNS) + row * COLUMNS;
+        *cell = (i32::from(*cell) + by[like as usize]).clamp(0, 255) as u8;
+    }
+}
+
+/// How many points past each side of the grid a picture `columns` of the game's pixels wide shows (`World::
+/// drawn_columns`): the grid's last quads end 158 pixels right of the middle. None where the picture is the game's 4:3.
+fn columns_beside(columns: i32) -> i32 {
+    if columns <= engine::picture::GAME_COLUMNS as i32 { 0 } else { ((columns + 1) / 2 - 158 + CELL - 1) / CELL }
 }
 
 /// The glow each frame: once the map's chunks are in, the falloff made; while on the flash's plane, the screen or the beam,
@@ -511,18 +570,22 @@ fn lay_glow(canvas: &mut engine::draw2d::Canvas, corners: Corners, rgb: [Rgb; 4]
     canvas.add_light(Draw { layer: BEHIND_THE_OVERLAYS, blend: Blend::Add, dither: true, kind: DrawKind(0), shape: Shape2d::Shaded { corners, rgb } }, LIGHT);
 }
 
-/// The screen's glow: a quad between each point and its neighbours left and above, added, where any corner has colour.
+/// The screen's glow: a quad between each point and its neighbours left and above, added, where any corner has colour; in
+/// a wide picture on past the grid's two sides (`Glow::beside`), which ended the light on two straight edges.
 fn draw_on_screen(w: &World, s: &mut Services<'_>, g: &Glow) {
     let Some(table) = colours(&w.data, NAME, COLOURS) else { return };
-    let colour = |i: i32| colour_of(table, g.cells[i as usize]);
+    let colour = |column: i32, row: i32| {
+        let beside = |k: i32| g.beside[(row * 2 * g.side + k) as usize];
+        colour_of(table, if column < 0 { beside(column + g.side) } else if column < COLUMNS { g.cells[(column + row * COLUMNS) as usize] } else { beside(column - COLUMNS + g.side) })
+    };
     let rgb = |c: [u8; 3]| Rgb { r: c[0], g: c[1], b: c[2] };
     for row in 1..ROWS {
-        let mut above = colour(COLUMNS * (row - 1));
-        let mut here = colour(COLUMNS * row);
-        for column in 1..COLUMNS {
+        let mut above = colour(-g.side, row - 1);
+        let mut here = colour(-g.side, row);
+        for column in 1 - g.side..COLUMNS + g.side {
             let (above_left, left) = (above, here);
-            above = colour(column + COLUMNS * (row - 1));
-            here = colour(column + COLUMNS * row);
+            above = colour(column, row - 1);
+            here = colour(column, row);
             let colours = [above_left, above, left, here];
             if colours.iter().all(|c| *c == [0; 3]) {
                 continue;
@@ -695,11 +758,12 @@ fn spawn_mote(g: &mut Glow, from: Vector, to: Vector, speed: i32, fade: i32) {
 /// cell; nothing off the map or on its top row or left column.
 fn light_cell(g: &mut Glow, x: i32, y: i32, brightness: i32) {
     let row = y.wrapping_add(96) as i16;
-    let column = x.wrapping_add(160) as i16;
+    let column = x.wrapping_add(160 + g.heat_side * HEAT_CELL) as i16;
     let nearest = |v: i16| v.wrapping_add(if v > 0 { 4 } else { -4 }) / HEAT_CELL as i16;
     let (column, row) = (nearest(column) as i32, nearest(row) as i32);
-    if column > 0 && column < HEAT_COLUMNS && row > 0 && row < HEAT_ROWS {
-        g.heat[(HEAT_COLUMNS * (row + 1) + column) as usize] = (brightness >> 12) as u8;
+    let columns = g.heat_columns();
+    if column > 0 && column < columns && row > 0 && row < HEAT_ROWS {
+        g.heat[(columns * (row + 1) + column) as usize] = (brightness >> 12) as u8;
     }
 }
 
@@ -741,13 +805,14 @@ fn update_motes(w: &mut World, g: &mut Glow, matrix: &Transform) {
 /// Blurs the heat map in place, row by row: each cell the mean of its four neighbours less 1 (at least 0). At the first column
 /// only the right and lower neighbours count, at the last only the lower one (the original's sum starts again there).
 fn blur_heat_map(g: &mut Glow) {
+    let columns = g.heat_columns() as usize;
     for row in 0..HEAT_COUNT_ROW {
-        let line = (HEAT_COLUMNS * (row + 1)) as usize;
-        for column in 0..HEAT_COLUMNS as usize {
-            let mut sum = g.heat[line + column - HEAT_COLUMNS as usize] as i32;
+        let line = columns * (row as usize + 1);
+        for column in 0..columns {
+            let mut sum = g.heat[line + column - columns] as i32;
             sum = if column == 0 { 0 } else { sum + g.heat[line + column - 1] as i32 };
-            sum = if column == HEAT_COLUMNS as usize - 1 { 0 } else { sum + g.heat[line + column + 1] as i32 };
-            sum += g.heat[line + column + HEAT_COLUMNS as usize] as i32;
+            sum = if column == columns - 1 { 0 } else { sum + g.heat[line + column + 1] as i32 };
+            sum += g.heat[line + column + columns] as i32;
             let heat = (sum >> 2) - 1;
             g.heat[line + column] = if heat <= 0 { 0 } else { heat as u8 };
         }
@@ -758,22 +823,24 @@ fn blur_heat_map(g: &mut Glow) {
 /// black, split along alternate diagonals.
 fn draw_heat_map(w: &World, s: &mut Services<'_>, g: &Glow) {
     let Some(table) = colours(&w.data, NAME, HEAT_COLOURS) else { return };
-    let colour = |column: i32, row: i32| colour_of(table, g.heat[(HEAT_COLUMNS * (row + 1) + column) as usize]);
+    let columns = g.heat_columns();
+    let colour = |column: i32, row: i32| colour_of(table, g.heat[(columns * (row + 1) + column) as usize]);
     let rgb = |c: [u8; 3]| Rgb { r: c[0], g: c[1], b: c[2] };
     for row in 1..HEAT_ROWS {
         let mut above = colour(0, row - 1);
         let mut here = colour(0, row);
-        for column in 1..HEAT_COLUMNS {
+        for column in 1..columns {
             let (above_left, left) = (above, here);
             above = colour(column, row - 1);
             here = colour(column, row);
             if [above_left, above, left, here].iter().all(|c| *c == [0; 3]) {
                 continue;
             }
-            let (x, y) = (HEAT_CELL * column - 160, HEAT_CELL * row - 96);
+            let (x, y) = (HEAT_CELL * (column - g.heat_side) - 160, HEAT_CELL * row - 96);
             let (x1, y1) = (x + HEAT_CELL, y + HEAT_CELL);
             let at = |x: i32, y: i32| crate::fade::at(s.canvas, x, y);
-            let (corners, colours) = if (column + row) & 1 != 0 {
+            // (Each square split as the game splits it, whatever columns lie before it.)
+            let (corners, colours) = if (column - g.heat_side + row) & 1 != 0 {
                 ([at(x, y), at(x1, y), at(x, y1), at(x1, y1)], [above_left, above, left, here])
             } else {
                 ([at(x1, y), at(x, y), at(x1, y1), at(x, y1)], [above, above_left, here, left])
@@ -802,6 +869,11 @@ fn spawn_gathering_mote(w: &mut World, g: &mut Glow, radius: i32, speed: i32) {
     spawn_mote(g, start, [0; 3], speed, 0);
 }
 
+/// The light has begun to gather.
+pub(super) fn gathers(w: &mut World) -> bool {
+    st(w).glow.gathering != 0
+}
+
 /// The gathering light each frame, from the cutscene at `timer`: once past 100, the motes and heat map cleared at the
 /// gathering point with its sound; then ever more motes a second (30 more each second) fly in from 3.0 away at 4.0 a second.
 /// The motes moved and their heat map blurred and drawn.
@@ -814,7 +886,8 @@ pub(super) fn update_gathering(w: &mut World, s: &mut Services<'_>, timer: i32) 
                 return;
             }
             g.gathering += 1;
-            g.heat.iter_mut().for_each(|c| *c = 0);
+            g.heat_side = crate::effects::side_cells(w);
+            g.heat = vec![0; HEAT_SIZE + (2 * g.heat_side * (HEAT_ROWS + 2)) as usize];
             g.motes.clear();
             g.centre = GATHERING_POINT.map(|c| c >> 4);
             g.mote_rate = 0;
@@ -887,6 +960,72 @@ mod tests {
         add_glow(&mut g, 2000, 2000, 100, 4096);
     }
 
+    /// In a wide picture the glow goes on past the grid's sides as the disc does, no straight edge; the grid itself and the
+    /// game's random numbers are the same with it and without it: at every width a screen gives (1 point a side, 3 at 16:10,
+    /// 5 at 16:9, 11 at 21:9, 23 at 32:9).
+    #[test]
+    fn a_wide_picture_shows_the_glow_past_the_grid() {
+        assert_eq!([320, 321, 383, 427, 560, 854].map(columns_beside), [0, 1, 3, 5, 11, 23]);
+        let lit = |side: i32, x: i32, radius: i32| {
+            let mut w = park();
+            let mut g = Glow { side, beside: vec![0; (2 * side * ROWS) as usize], ..Glow::start() };
+            make_falloff(&mut g);
+            add_glow(&mut g, x, 0, radius, 2048);
+            add_glow_beside(&mut g, x, 0, radius, 2048);
+            let before = g.clone();
+            flicker(&mut w, &mut g);
+            (before, g, w.random.next_15_bits())
+        };
+        for side in [1, 3, 5, 6, 11, 23] {
+            for x in [-150, 0, 120, 170] {
+                let (wide, flickered, next) = lit(side, x, 700);
+                let (game, plain, after) = lit(0, x, 700);
+                assert_eq!((&wide.cells, &flickered.cells, next), (&game.cells, &plain.cells, after), "{side} {x}");
+                for row in 0..ROWS {
+                    let beside = |k: i32| wide.beside[(row * 2 * side + k) as usize];
+                    let at = |column: i32| i32::from(if column < 0 { beside(column + side) } else if column < COLUMNS { wide.cells[(row * COLUMNS + column) as usize] } else { beside(column - COLUMNS + side) });
+                    // (12 pixels of a disc of 350: 2.2 of its 64 steps of 2 a point, so 3 with the roundings of both tables:
+                    // the grid's own points step by as much.)
+                    assert!((1 - side..COLUMNS + side).all(|c| (at(c) - at(c - 1)).abs() <= 8), "{side} {x} row {row}: {:?}", (-side..COLUMNS + side).map(at).collect::<Vec<_>>());
+                }
+                assert!(wide.beside.iter().zip(&flickered.beside).all(|(a, b)| (i32::from(*b) - i32::from(*a)).abs() <= 2), "{side} {x}");
+            }
+        }
+        // A disc wholly right of the grid, on the last point of the right side: only the right side's points.
+        for side in [1, 3, 5, 6, 11, 23] {
+            let (right, ..) = lit(side, CELL * (COLUMNS - 1 + side) - GRID_WIDTH / 2, if side < 3 { 20 } else { 60 });
+            let is_right = |n: usize| n as i32 % (2 * side) >= side;
+            assert!(right.cells.iter().all(|c| *c == 0) && right.beside.iter().enumerate().any(|(n, c)| *c > 60 && is_right(n)), "{side}");
+            assert!(right.beside.iter().enumerate().all(|(n, c)| *c == 0 || is_right(n)), "{side}");
+        }
+    }
+
+    /// The glow reaches both sides of the picture on every screen, at Native and at every Resolution below it, and with
+    /// Widescreen off (or on a 4:3 screen) it is the game's grid alone.
+    #[test]
+    fn the_glow_reaches_the_pictures_sides_at_every_resolution() {
+        use engine::picture::{Picture, Resolution, Widescreen};
+        for resolution in [Resolution::Native, Resolution::Times(1), Resolution::Times(2), Resolution::Times(3), Resolution::Times(4)] {
+            for (size, wide) in [([1600, 1200], false), ([1366, 1000], true), ([2704, 1696], true), ([3456, 2234], true), ([3840, 2160], true), ([3440, 1440], true), ([5120, 1440], true)] {
+                for widescreen in [Widescreen::Off, Widescreen::On, Widescreen::ZoomMovies] {
+                    let mut w = park();
+                    w.picture = Picture { resolution, widescreen, ..Picture::PLAIN };
+                    (w.screen_size, w.screen_lines) = (size, size[1]);
+                    let (columns, side) = (w.drawn_columns(), columns_beside(w.drawn_columns()));
+                    let what = format!("{resolution:?} {widescreen:?} {size:?}: {columns} columns, {side} points");
+                    assert_eq!(side > 0, columns > 320, "{what}");
+                    if widescreen == Widescreen::Off || !wide {
+                        assert_eq!((columns, side), (320, 0), "{what}");
+                    } else if side > 0 {
+                        // (The first point's place and the last one's, from the picture's middle.)
+                        let ends = [CELL * (1 - side) - 178, CELL * (COLUMNS + side) - 178];
+                        assert!(2 * ends[0] <= -columns && 2 * ends[1] >= columns, "{what}: {ends:?}");
+                    }
+                }
+            }
+        }
+    }
+
     /// The glow's stages through the scene: on the flash's plane, over the screen, along the beam, over.
     #[test]
     fn the_stages_of_the_scene() {
@@ -913,5 +1052,30 @@ mod tests {
         blur_heat_map(&mut g);
         assert_eq!(g.heat[at], 23);
         assert_eq!(g.heat[at + 1], 7);
+    }
+
+    /// In a wide picture the gathering light's map goes on past the game's 41 columns: a mote past the old edge lights a
+    /// cell there, and the middle is the game's own map, cell for cell, while the light stays clear of that edge.
+    #[test]
+    fn a_wide_picture_shows_the_gathering_light_past_the_map() {
+        let run = |side: i32, places: &[(i32, i32)]| {
+            let mut g = Glow { heat_side: side, heat: vec![0; HEAT_SIZE + (2 * side * (HEAT_ROWS + 2)) as usize], ..Glow::default() };
+            for step in 0..40 {
+                for &(x, y) in places {
+                    light_cell(&mut g, x + step % 9, y, q12(255.0));
+                }
+                blur_heat_map(&mut g);
+            }
+            g
+        };
+        let row = |g: &Glow, y: i32| -> Vec<u8> { (0..g.heat_columns()).map(|c| g.heat[((y + 1) * g.heat_columns() + c) as usize]).collect() };
+        for side in [3, 6, 9, 17] {
+            let (game, wide) = (run(0, &[(-40, 0), (60, 30)]), run(side, &[(-40, 0), (60, 30)]));
+            for y in 0..HEAT_ROWS {
+                assert_eq!(row(&wide, y)[side as usize..(side + HEAT_COLUMNS) as usize], row(&game, y)[..], "{side}, row {y}");
+            }
+            let (game, wide) = (run(0, &[(-180, 0)]), run(side, &[(-180, 0)]));
+            assert!(game.heat.iter().all(|h| *h == 0) && wide.heat.iter().any(|h| *h > 60), "{side}");
+        }
     }
 }

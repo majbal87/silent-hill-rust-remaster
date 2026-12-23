@@ -322,7 +322,7 @@ pub fn hand_over(w: &World, f: &Frame, i: usize, s: &Shard, scene: &mut scene::F
     let depth = corners.iter().map(|&c| view_depth(f, c)).sum::<i32>() >> 2;
     let (_, lit) = w.light.fog.colours(0x80, depth.wrapping_mul(16), w.light.tint);
     scene.hand_item(Item {
-        id: Id::of(super::ids::GLASS, i as u64),
+        id: Id::of(super::ids::GLASS, w.effects.slots.drawn_as(i)),
         shape: Shape::Decal { corners: corners.map(place_from_4096ths), places: cell_places(s) },
         picture: crate::map::meshes::picture(GLASS),
         colour: tint_from_bytes(lit),

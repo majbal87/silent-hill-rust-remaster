@@ -149,9 +149,11 @@ pub enum Check {
     Names,
 }
 
-/// How far a check shakes a corner in depth (metres; the check's own): an eighth of a stack's step. Faces a quarter of
-/// a millimetre apart or more are never told apart by it; faces in one plane always are.
-pub const SHAKE: f64 = 0.000125;
+/// How far a check shakes a corner in depth (metres; the check's own): a 32nd of a stack's step. Faces a 16th of a
+/// millimetre apart or more are never told apart by it; two in one plane are, wherever they lie in it (at 60 m it is still
+/// 8 times the least step a corner's depth has). At an eighth of a step it also called undecided what is decided: a
+/// drawing leaning 0.5 degrees on its wall, along a strip 28 mm high; a face at a joint folding through flat once.
+pub const SHAKE: f64 = 0.00003125;
 
 /// What kind of thing of the game's frame a draw belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -435,6 +437,8 @@ struct Scratch {
     ramp: Vec<u8>,
     /// How much nearer each sheet of each mesh drawn is drawn (`InPlane`; metres), from an unused first.
     sheets: Vec<u8>,
+    /// The models' faces laid on a room's this picture (`InPlane`).
+    on_rooms: Vec<LaidOnRoom>,
     /// The rooms' and models' planes in the world (`InPlane`), kept from picture to picture.
     placed: Placed,
     /// `InPlane`'s working room, kept from picture to picture so its room is reused.
@@ -482,8 +486,8 @@ struct Scratch {
     /// The kinds of effect (an item's `Id` kind) that keep today's texels this picture (`Frame::today_texels`, taken
     /// by `gather`): every other effect takes its texels as Version 1's drawing takes them (`add_item`).
     today_texels: &'static [u16],
-    /// The game's flat added light models are drawn in Version 1's drawing order this picture (none for a check and the
-    /// game's question), but the meshes the frame keeps as today's (`Frame::lights_kept_today`, taken by `gather`); the
+    /// The game's flat added light models are drawn in Version 1's drawing order this picture (none for a check's names and
+    /// the game's question), but the meshes the frame keeps as today's (`Frame::lights_kept_today`, taken by `gather`); the
     /// thing gathered now is one of those (`kept_now`).
     lights_in_order: bool,
     lights_kept_today: &'static [&'static str],
@@ -539,8 +543,11 @@ impl Scratch {
         self.bones.clear();
         self.item_shapes.clear();
         self.items.clear();
+        self.on_rooms.clear();
         self.sheets.clear();
+        // (A sheet's two numbers, its move and its share: none of either, before the first mesh's.)
         self.sheets.extend_from_slice(&0f32.to_le_bytes());
+        self.sheets.extend_from_slice(&1f32.to_le_bytes());
         self.lists.clear();
         self.layers = false;
         self.light_records = 0;
@@ -2038,6 +2045,10 @@ impl Renderer {
     /// pipelines; nothing of the looks is made or runs).
     pub fn set_looks(&mut self, looks: engine::looks::Looks) {
         self.set_anew |= self.looks != looks;
+        // (The rooms' bakes are read with their meshes while the grounding is drawn.)
+        if let Some(ahead) = self.resources.ahead() {
+            ahead.set_on(looks.grounds());
+        }
         self.looks = looks;
     }
 
@@ -3833,7 +3844,9 @@ impl Renderer {
         let has_view = view.is_some();
         scratch.finer = self.finer_shown;
         scratch.takes_lights = true;
-        scratch.lights_in_order = check == Check::Picture;
+        // (A check's shaken picture as the plain one: a light laid by the order alone, the flashlight's halo, would else
+        // differ whole where the two pictures are compared, and hide what is undecided under it.)
+        scratch.lights_in_order = check != Check::Names;
         // (The view's `jitter.w` as scene.wgsl tests it: the effects written as the original writes them, the dots not
         // fine.)
         scratch.layers_moved = jitter[3] < -0.5 && jitter[3] >= -1.5;
@@ -3850,7 +3863,7 @@ impl Renderer {
             let (rooms, models) = match &mut g.ground {
                 Some(ground) if l.grounding && !l.reference && !paused => {
                     self.ground_read = Some(self.resources.meshes_known());
-                    ground.load(&self.gpu, frame, &self.resources)
+                    ground.load(&self.gpu, frame, &self.resources, l)
                 }
                 _ => none,
             };
@@ -3886,14 +3899,20 @@ impl Renderer {
         }
         if let Some((rows, lens)) = view {
             let lit_area = look.as_ref().map_or([0.0; 4], |l| hdr::lit_area(l, frame));
-            let bytes = lighting::view_bytes(&rows, &lens, pick, &frame.environment, lighting::light_of(&frame.lights), jitter, lit_area, steady);
+            let bytes = lighting::view_bytes(&rows, frame.camera.world.translation, &lens, pick, &frame.environment, lighting::light_of(&frame.lights), jitter, lit_area, steady);
             belt.write(&self.gpu, &self.view, &bytes);
             if let Some(j) = area_jitter {
-                let bytes = lighting::view_bytes(&rows, &lens, pick, &frame.environment, lighting::light_of(&frame.lights), j, lit_area, steady);
+                let bytes = lighting::view_bytes(&rows, frame.camera.world.translation, &lens, pick, &frame.environment, lighting::light_of(&frame.lights), j, lit_area, steady);
                 belt.write(&self.gpu, &self.view_area, &bytes);
             }
             scratch.view = Some(camera::GamePixel::whole_view(lens, pick, VIEW_MARGIN));
             gather(&mut scratch, &mut self.resources, frame, &rows, None, &self.flames, look.as_ref());
+            // (The models' faces laid on a room's take its contact shade: which are, this picture's planes say.)
+            if self.ground_read.is_some()
+                && let Some(ground) = self.looks_gpu.as_mut().and_then(|g| g.ground.as_mut())
+            {
+                ground.lay_on_rooms(&self.gpu, frame, &self.resources, &scratch.on_rooms);
+            }
             scratch.lay_out_items();
         }
         lighting::ramp_bytes(&frame.environment.fog, &mut scratch.ramp);
@@ -4304,9 +4323,10 @@ impl Renderer {
             scene_draws += self.relit.pass(&self.gpu, &mut encoder, &targets.scene, frame.feedback, grey, look);
             passes += 1;
         }
-        // The vision's blurred picture: the 3D picture over itself, one of the game's pixels each way.
+        // The vision's blurred picture: the 3D picture over itself, one of the game's pixels each way (a pixel of the
+        // game's screen, the 4:3: with Widescreen the 3D's area is wider than its 320).
         if plain && frame.softened {
-            scene_draws += self.softened.pass(&self.gpu, &mut encoder, &targets.scene_texture, &targets.scene, size, area.width);
+            scene_draws += self.softened.pass(&self.gpu, &mut encoder, &targets.scene_texture, &targets.scene, size, screen_area.width);
             passes += 1;
         }
         // The scene's pictures hold their clear as this picture leaves them where nothing was drawn on them: the scene
@@ -4410,7 +4430,7 @@ impl Renderer {
         scratch.lights_in_order = false;
         // The scene's view, its lens made to draw that one pixel; the scene's records, as `draw` writes them, of what
         // can reach the pixel.
-        let bytes = lighting::view_bytes(&rows, &pixel.lens, pixel.pick, &frame.environment, lighting::light_of(&frame.lights), [0.0; 12], [0.0; 4], [0.0; 4]);
+        let bytes = lighting::view_bytes(&rows, frame.camera.world.translation, &pixel.lens, pixel.pick, &frame.environment, lighting::light_of(&frame.lights), [0.0; 12], [0.0; 4], [0.0; 4]);
         belt.write(&self.gpu, &self.view, &bytes);
         gather(&mut scratch, &mut self.resources, frame, &rows, Some(&pixel), &self.flames, None);
         scratch.lay_out_items();
@@ -5844,7 +5864,7 @@ fn gather(scratch: &mut Scratch, resources: &mut Resources, frame: &Frame, rows:
     let fire = flames.of(frame.fire.as_ref().map(|f| f.name));
     let sized = frame.fire.map(|f| (fire, f.foot)).filter(|(look, _)| look.size != 1.0);
     let shapes: Vec<ItemShape> = frame.items.iter().map(|item| item_shape(item, &frame.camera, rows, sized.filter(|_| item.flame))).collect();
-    let in_plane = InPlane::of(resources, frame, &shapes, &mut scratch.sheets, &mut scratch.placed, &mut scratch.in_plane);
+    let in_plane = InPlane::of(resources, frame, &shapes, &mut scratch.sheets, &mut scratch.on_rooms, &mut scratch.placed, &mut scratch.in_plane);
     for (r, room) in frame.rooms.iter().enumerate() {
         // (A room shown only in the picture's sides, or one that mends a hole in the set, is ours, not the game's: no
         // part of the game's question about a pixel of its screen.)
@@ -6043,9 +6063,12 @@ fn gather(scratch: &mut Scratch, resources: &mut Resources, frame: &Frame, rows:
     if let Some(l) = &mut scratch.looks {
         l.now = [crate::looks::NO_PLACES, 0, 0, 0];
     }
+    // How much farther than its place each item at a fixed place of the game's order is drawn.
+    let within = within_places(&frame.items, &shapes);
     // (The items that are lights of HDR's alone, in the items' order: `Frame::hand_light`.)
     let mut alone = frame.lights_alone.iter().peekable();
     let mut in_order = frame.in_order.iter().peekable();
+    let mut dust = frame.dust.iter().peekable();
     for (e, (item, shape)) in frame.items.iter().zip(&shapes).enumerate() {
         let over = if item.flame { fire.over_figure } else { 0.0 };
         scratch.light = light_of(item.light);
@@ -6053,6 +6076,10 @@ fn gather(scratch: &mut Scratch, resources: &mut Resources, frame: &Frame, rows:
         if let Some((_, kind)) = alone.next_if(|(i, _)| *i == e) {
             let area = if takes(kind) { 1.0 } else { scratch.light[1] };
             scratch.light = [look.map_or(0.0, |l| l.glow_of(kind)), area, 0.0, 1.0];
+        }
+        while dust.next_if(|&&i| i < e).is_some() {}
+        if dust.next_if(|&&i| i == e).is_some() {
+            scratch.light[3] = DUST;
         }
         let lifted = ItemShape { corners: shape.corners.map(|p| add3(p, in_plane.lifts[e])), ..*shape };
         scratch.kept_now = false;
@@ -6073,13 +6100,14 @@ fn gather(scratch: &mut Scratch, resources: &mut Resources, frame: &Frame, rows:
             } else {
                 scratch.order_now[2] = LINKED_LAST;
                 scratch.order_reach = scratch.order_reach.with(rows, lifted.corners);
-                // (Its corners at their own depth less its bias, its record's extra y, `add_item`; scene.wgsl `vs_scene`.)
+                // (Its corners at their own depth less its bias, its record's extra y, `add_item`; scene.wgsl `vs_scene`. Its
+                // share where it lies on a raised face, `InPlane::on_raised`, moves it in the card's depth alone.)
                 let far = lifted.corners.iter().map(|&c| camera::in_view(rows, c)[2]).fold(f32::NEG_INFINITY, f32::max);
                 scratch.order_floor = scratch.order_floor.min(earliest(LINKED_LAST, far - (item.nearer + in_plane.items[e] + over)));
             }
         }
         let lights = scratch.light_records;
-        add_item(scratch, resources, item, &lifted, in_plane.items[e] + over, rows, only);
+        add_item(scratch, resources, item, &lifted, (in_plane.items[e] + over - within.get(e).unwrap_or(&0.0), in_plane.on_raised[e]), rows, only);
         scratch.in_order_now = false;
         if scratch.light_records != lights {
             scratch.layers_reach = scratch.layers_reach.with(rows, lifted.corners);
@@ -6151,6 +6179,9 @@ struct InPlane {
     items: Vec<f32>,
     /// How far each item is moved onto the face it lies on (world metres; `lying_on`), none where it lies on none.
     lifts: Vec<[f32; 3]>,
+    /// Each item's `Draw::extra.w` where it lies on a face drawn nearer than it lies (`effect_on`): its sheet in
+    /// `Scratch::sheets`, its share of its depth; 0 for every other.
+    on_raised: Vec<f32>,
 }
 
 /// A mesh's plane placed in the world: its way, offset and box, and its patches (`resources::Patch`) with their boxes
@@ -6168,6 +6199,13 @@ struct PlacedFlat {
     boxed: Cell<bool>,
     /// Its sheets' patches of a farther place under those of a nearer (`resources::Flat::layered`).
     layered: Vec<(u32, u32, u32)>,
+    /// The side its faces are seen from along `normal` (`resources::Flat::side`).
+    side: f32,
+    /// Which of its mesh's planes it is (`resources::GpuMesh::flats`), and whether another thing may be laid on it
+    /// (`resources::Flat::surface`), and how far such faces stand from it at most (`resources::Flat::off`).
+    source: usize,
+    surface: bool,
+    off: f32,
 }
 
 impl PlacedFlat {
@@ -6187,15 +6225,19 @@ impl PlacedFlat {
         self.layered.extend_from_slice(&flat.layered);
         self.boxed.set(false);
         self.bounds = rows_box(&self.rows, &flat.bounds);
+        // (The way is placed as the corners' turn is, so the side it is seen from along it holds under any placing.)
+        self.side = flat.side;
+        (self.surface, self.off) = (!flat.surface.is_empty(), flat.off);
     }
 
-    /// This plane made one patch of its own, its box `bounds` already in the world.
-    fn place_one(&mut self, normal: [f32; 3], offset: f32, patch: resources::Patch) {
+    /// This plane made one patch of its own, its box `bounds` already in the world (an effect's, `side` -1, turned the other way).
+    fn place_one(&mut self, normal: [f32; 3], offset: f32, side: f32, patch: resources::Patch) {
         (self.normal, self.offset, self.bounds) = (normal, offset, patch.bounds);
         self.patches.clear();
         self.patches.push((patch, Cell::new(patch.bounds)));
         self.layered.clear();
         self.boxed.set(true);
+        self.side = side;
     }
 
     /// The patches with their boxes in the world, worked out at the first ask.
@@ -6221,9 +6263,12 @@ struct InPlaneWork {
     count: usize,
     cells: Cells<Vec<usize>>,
     by_items: Cells<Vec<usize>>,
-    candidates: Vec<(usize, usize, [f32; 3], f32, [f32; 6])>,
+    candidates: Vec<(usize, usize, [f32; 3], f32, f32, [f32; 6])>,
     over: Vec<Order>,
     boxes: [Vec<(usize, [f32; 6])>; 2],
+    /// The rooms' and models' faces drawn nearer than they lie this picture, each with the box an effect it can hide is
+    /// in (`Raised::seen_from`).
+    raised: Vec<(Raised, [f32; 6])>,
 }
 
 impl InPlaneWork {
@@ -6267,6 +6312,447 @@ struct Placed {
     flats: Vec<(usize, usize, PlacedFlat)>,
     cells: Cells<Vec<usize>>,
     over: Vec<Order>,
+    /// The groups each room shows (`Room::groups`): a surface not shown has nothing laid on it.
+    shown: Vec<Vec<u16>>,
+    /// The rooms' patches laid on a surface of their own (`resources::Flat::laid`), each with its room and its place
+    /// among its plane's.
+    laid: Vec<(usize, usize, usize, Lift)>,
+    /// The rooms' faces drawn nearer than they lie, as the effects lying on them are asked: each with its room (whose place
+    /// in the hand-over is each picture's own: the effects before it come and go), its group (`MeshPart::group`) and its
+    /// patch's place in `laid`.
+    raised: Vec<(usize, u16, usize, Raised)>,
+    /// The rooms' planes in `flats` in runs, each run's box and which it is (for the laid rule between things: `planes_round`
+    /// passes over a run out of reach at once; a mesh's planes are numbered as its faces are, so a run's lie together).
+    boxes: Vec<([f32; 6], std::ops::Range<usize>)>,
+    /// The models' patches laid on the rooms' faces (`laid_on`), kept while the rooms and the groups they show stay, by
+    /// the model's mesh and place: worked out once for a model that stands still. With each, whether this picture used
+    /// it (one no picture used is let go).
+    models: HashMap<(MeshId, [u32; 12]), (Vec<OnRoom>, bool)>,
+    /// The models' marks lying at a slant on the rooms' faces (`marks_on`), kept as `models` are.
+    marks: HashMap<(MeshId, [u32; 12]), (Vec<MarkOn>, bool)>,
+}
+
+impl Placed {
+    /// How many planes a run of `boxes` holds (of 8, 16, 32 and 64 the one with the fewest boxes asked in all, over the
+    /// objects of six of the disc's places: a twentieth of the rooms' planes).
+    const RUN: usize = 64;
+}
+
+/// A patch drawn in another plane than its own (the laid rule): its unit, its plane's way in the world, the offset it
+/// is drawn at and its own, and it and its cover in the world as the original files them.
+type Lift = (usize, [f32; 3], f32, f32, resources::Filed);
+
+/// A face of a room or a model drawn nearer than it lies (a laid face: `resources::Laid`; a model's mark on a room:
+/// `MarkOn`), for the effects lying on it (`effect_on`): its unit, its thing's place in the hand-over, its place in the
+/// order (`MeshPart::behind`) and its highest stack; its halves where they lie themselves, in the world; the way to the
+/// side it is seen from, the offset along it of the plane it is drawn in, and how far that is before its own.
+#[derive(Clone, Copy, Default)]
+struct Raised {
+    unit: usize,
+    handed: usize,
+    behind: u8,
+    top: u32,
+    halves: [Option<[[f32; 3]; 3]>; 2],
+    way: [f32; 3],
+    drawn: f32,
+    raise: f32,
+}
+
+impl Raised {
+    /// Unit `unit` (as `laid`, a patch of plane `f` of a mesh placed by `world`), of the thing handed over at `handed`.
+    fn of(laid: &resources::Laid, f: &PlacedFlat, world: &Transform, unit: usize, handed: usize) -> Raised {
+        let patch = f.patches.iter().map(|p| p.0).find(|p| p.sheet == laid.sheet);
+        let half = |n: usize| laid.halves.get(n).map(|h| h.map(|c| world.apply(c)));
+        let side = laid.lift.signum();
+        Raised {
+            unit,
+            handed,
+            behind: patch.map_or(0, |p| p.behind),
+            top: patch.map_or(0, |p| u32::from(p.top)),
+            halves: [half(0), half(1)],
+            way: f.normal.map(|v| v * side),
+            drawn: f.offset * side,
+            raise: laid.lift.abs(),
+        }
+    }
+
+    /// How far under the plane this face is drawn in an effect lying on it may lie (metres): as far as the face was moved
+    /// and the game's unit (`lying_on`'s reach), and a step of the game's order at the least. Within one step the order
+    /// cannot tell their depths apart, so the hand-over alone decides (`resources::MARK_MOST`, the marks' own reason): a
+    /// level pool over a hollow patch lies a unit under its middle and three under its rim, and the game paints it over both.
+    fn reach(&self) -> f32 {
+        (self.raise + GAME_UNIT + resources::IN_PLANE).max(resources::ORDER_STEP as f32)
+    }
+
+    /// The box an effect this face can hide from an eye at `eye` lies in (none: the eye does not see the face): the
+    /// face's own, and round it as far as what lies up to `reach` under the plane it is drawn in shows beside it from there.
+    fn seen_from(&self, eye: [f32; 3]) -> Option<[f32; 6]> {
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let stand = dot(self.way, eye) - self.drawn;
+        if stand <= 0.0 {
+            return None;
+        }
+        let corners = || self.halves.iter().flatten().flatten();
+        let far = corners().map(|&c| dot(sub(c, eye), sub(c, eye)).sqrt()).fold(0.0, f32::max);
+        let round = self.reach() * (1.0 + far / stand);
+        Some(std::array::from_fn(|k| {
+            let v = corners().map(|c| c[k % 3]);
+            if k < 3 { v.fold(f32::INFINITY, f32::min) - round } else { v.fold(f32::NEG_INFINITY, f32::max) + round }
+        }))
+    }
+}
+
+/// How alike the ways of an effect and of a face it lies on are at least (the cosine between them): the disc's raised
+/// faces on open ground run up to 11 degrees off the level the game lays its pools at (the old town's sloping yards).
+const LIES_ALONG: f64 = 0.98;
+
+/// Whether an effect of corners `corners` lies on `on`, a face drawn nearer than it lies, and the share of its own depth
+/// it is then drawn at (`lift_share`; 1: as it lies). The game paints the effect over the face it lies on (`InPlane`'s
+/// order); a face drawn nearer than it lies would hide it, so the effect is drawn nearer with it, in depth only: as far
+/// as the plane the face is drawn in stands before the effect's own, at the most, where the eye sees the one over the
+/// other. It lies on it where it runs along it (`LIES_ALONG`) and lies under that plane by no more than `Raised::reach`,
+/// and never comes nearer by more than that: what stands farther before the effect than that stands before it still.
+fn effect_on(corners: &[[f32; 3]; 4], on: &Raised, eye: [f32; 3]) -> Option<f32> {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let less = |a: [f64; 3], b: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| a[k] - b[k]) };
+    let (way, eye, c) = (on.way.map(f64::from), eye.map(f64::from), corners.map(|c| c.map(f64::from)));
+    let (at, drawn) = (dot(way, eye), f64::from(on.drawn));
+    let reach = f64::from(on.reach());
+    let n = plane_through(corners[0], corners[1], corners[2])?.0.map(f64::from);
+    let along = dot(n, way);
+    let stand = dot(n, less(eye, c[0])) * along.signum();
+    if along.abs() < LIES_ALONG || stand <= 0.0 {
+        return None;
+    }
+    // (No nearer than its own plane moved by the reach.)
+    let nearest = (stand - reach) / stand;
+    // How far the face's plane stands before the effect where they share a place of the picture (the least, the most),
+    // and the share of the effect's depth that plane has there (least at a corner of what they share).
+    let (mut least, mut most, mut share) = (f64::INFINITY, f64::NEG_INFINITY, 1.0f64);
+    for t in [[c[0], c[1], c[2]], [c[2], c[1], c[3]]] {
+        for half in on.halves.iter().flatten() {
+            let shared = resources::cut_by(&t, &half.map(|c| c.map(f64::from)), |p| less(p, eye));
+            // (Slivers along an edge the two only touch at are not shared.)
+            let wide = (1..shared.len().max(1) - 1).any(|k| {
+                let (u, v) = (less(shared[k], shared[0]), less(shared[k + 1], shared[0]));
+                dot([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], n).abs() > f64::from(resources::IN_PLANE).powi(2)
+            });
+            for q in shared.into_iter().filter(|_| wide) {
+                let before = drawn - dot(way, q);
+                (least, most) = (least.min(before), most.max(before));
+                share = share.min(((at - drawn) / (at - dot(way, q))).max(nearest));
+            }
+        }
+    }
+    let flat = f64::from(resources::IN_PLANE);
+    (most > -f64::from(GAME_UNIT) && least <= reach).then_some(if most > flat && share > 0.0 { share as f32 } else { 1.0 })
+}
+
+/// The faces of `raised` (each with the box of what it can hide: `Raised::seen_from`) that an effect of corners
+/// `corners`, handed over at `handed`, lies on and the game draws before it, each with the effect's share (`effect_on`).
+fn faces_under<'a>(corners: &'a [[f32; 3]; 4], handed: usize, raised: &'a [(Raised, [f32; 6])], eye: [f32; 3]) -> impl Iterator<Item = (&'a Raised, f32)> {
+    let low: [f32; 3] = std::array::from_fn(|k| corners.iter().fold(f32::INFINITY, |l, c| l.min(c[k])));
+    let high: [f32; 3] = std::array::from_fn(|k| corners.iter().fold(f32::NEG_INFINITY, |h, c| h.max(c[k])));
+    let reaches = move |b: &[f32; 6]| (0..3).all(|k| low[k] <= b[k + 3] && b[k] <= high[k]);
+    raised.iter().filter(move |(f, b)| reaches(b) && (f.behind, f.handed) > (EFFECT_BEHIND, handed)).filter_map(move |(f, _)| Some((f, effect_on(corners, f, eye)?)))
+}
+
+/// `f` placed in the world by `world`.
+fn placed_filed(f: &resources::Filed, world: &Transform) -> resources::Filed {
+    let put = |c: [[f32; 3]; 4]| c.map(|p| world.apply(p));
+    resources::Filed { face: put(f.face), cover: put(f.cover), steps: f.steps }
+}
+
+/// A model's patch laid on a room's face (`laid_on`): its own plane's way and offset, the offset it is drawn at along
+/// that way, the room's plane (its way and offset), and the patch as it lies there.
+#[derive(Clone, Copy)]
+struct OnRoom {
+    normal: [f32; 3],
+    own: f32,
+    drawn: f32,
+    plane: ([f32; 3], f32),
+    patch: resources::Patch,
+    filed: resources::Filed,
+    ground: Option<RoomPlace>,
+}
+
+/// A place on a room's face, where a model's face laid on it reads its contact shade: the room (its place in the frame),
+/// the face's corners on the card and the place among them (weights).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RoomPlace {
+    pub room: usize,
+    pub corners: [u32; 3],
+    pub weights: [f32; 3],
+}
+
+/// A model's face (its unit, `resources::Patch::sheet`) laid on a room's this picture, and where it reads its contact
+/// shade (ground.rs `Ground::lay_on_rooms`): the model by its place in the frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LaidOnRoom {
+    pub model: usize,
+    pub unit: u32,
+    pub at: RoomPlace,
+}
+
+/// A model's mark lying on the rooms (`marks_on`): its corners' units in the mesh, its plane's way and offset in the
+/// world, the offset it is drawn at along that way, the rooms' units it is drawn over, each with its highest stack, and
+/// where it reads its contact shade (the frontmost face over its first half's middle: one place for both halves).
+struct MarkOn {
+    units: Vec<u32>,
+    /// Its halves where they lie themselves, in the world, and its place in the order (`MeshPart::behind`).
+    halves: [Option<[[f32; 3]; 3]>; 2],
+    behind: u8,
+    normal: [f32; 3],
+    own: f32,
+    drawn: f32,
+    over: Vec<(usize, u32)>,
+    ground: Option<RoomPlace>,
+}
+
+/// A placing's twelve numbers, bit for bit (a key for what is kept while a thing stands still).
+fn placing(world: &Transform) -> [u32; 12] {
+    let mut bits = [0u32; 12];
+    for (k, v) in world.rotation.iter().flatten().chain(&world.translation).enumerate() {
+        bits[k] = v.to_bits();
+    }
+    bits
+}
+
+/// How much nearer in depth a laid patch is drawn this picture, as a share of its depth: the view depth of the plane it
+/// is drawn in over that of its own plane, on any one ray from the eye (the planes lie parallel, so on every ray the
+/// same; scene.wgsl `nearer_of`). Exact at every angle and distance: nothing moves on the screen. 1 where the eye
+/// lies in its plane (it is seen edge on, or not at all).
+fn lift_share(eye: [f32; 3], normal: [f32; 3], drawn: f32, own: f32) -> f32 {
+    let at = normal[0] * eye[0] + normal[1] * eye[1] + normal[2] * eye[2];
+    let (to_drawn, to_own) = (drawn - at, own - at);
+    let share = to_drawn / to_own;
+    if to_own.abs() < 1e-6 || !share.is_finite() || share <= 0.0 { 1.0 } else { share }
+}
+
+/// Whether two boxes come within `far` of one another.
+fn within(a: &[f32; 6], b: &[f32; 6], far: f32) -> bool {
+    (0..3).all(|k| a[k] <= b[k + 3] + far && b[k] <= a[k + 3] + far)
+}
+
+/// The rooms' planes something in `bounds` may be laid on (`laid_on`): those with faces of a farther layer whose box
+/// comes within `resources::LAID_DEEPEST` of it.
+fn planes_round(placed: &Placed, bounds: &[f32; 6]) -> Vec<usize> {
+    let near = |b: &[f32; 6]| within(bounds, b, resources::LAID_DEEPEST as f32);
+    let rooms = placed.boxes.iter().filter(|(b, _)| near(b));
+    rooms.flat_map(|(_, planes)| planes.clone()).filter(|&j| placed.flats[j].2.surface && near(&placed.flats[j].2.bounds)).collect()
+}
+
+/// The laid rule between things (`resources::flats_laid` within one mesh): a model's patch `patch` of plane `f`, its
+/// box `bounds` in the world, lies on a room's plane where that plane is turned its way, lies in front of the whole
+/// patch at one distance (measured at the patch's corners, within `IN_PLANE`), nearer than their layers' reach
+/// (`resources::ORDER_STEP`, at most `resources::LAID_DEEPEST`), and has faces of farther layers, in groups the picture
+/// shows, over it at five points (its corners a hundredth in and its middle). Of such planes (`round`'s:
+/// `planes_round`) the frontmost. `surface`:
+/// a room's plane's faces (`resources::Flat::surface`), by the room and the plane's place in its mesh.
+fn laid_on<'a>(f: &PlacedFlat, patch: &resources::Patch, bounds: &[f32; 6], placed: &Placed, round: &[usize], surface: impl Fn(usize, usize) -> &'a [resources::SurfaceFace]) -> Option<OnRoom> {
+    let most = (0..3).max_by(|&i, &j| f.normal[i].abs().total_cmp(&f.normal[j].abs())).unwrap_or(0);
+    let (u, v) = match most {
+        0 => (1, 2),
+        1 => (0, 2),
+        _ => (0, 1),
+    };
+    // The patch's five points, on its own plane.
+    let points = [[0.01, 0.01], [0.99, 0.01], [0.01, 0.99], [0.99, 0.99], [0.5, 0.5]].map(|w: [f32; 2]| {
+        let mut p = [0.0; 3];
+        (p[u], p[v]) = (bounds[u] + (bounds[u + 3] - bounds[u]) * w[0], bounds[v] + (bounds[v + 3] - bounds[v]) * w[1]);
+        p[most] = (f.offset - f.normal[u] * p[u] - f.normal[v] * p[v]) / f.normal[most];
+        p
+    });
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut best: Option<(f32, OnRoom)> = None;
+    for &j in round {
+        let (room, _, g) = &placed.flats[j];
+        if !one_way(f.normal, g.normal) {
+            continue;
+        }
+        let gaps = points.map(|p| f.side * (g.offset - dot(g.normal, p)));
+        let (low, high) = gaps.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), &d| (l.min(d), h.max(d)));
+        let d = (low + high) / 2.0;
+        if high - low > resources::IN_PLANE || d <= resources::IN_PLANE || f64::from(d) >= resources::LAID_DEEPEST || best.is_some_and(|(b, _)| b >= d) {
+            continue;
+        }
+        let moved: [f32; 6] = std::array::from_fn(|k| bounds[k] + g.normal[k % 3] * f.side * d);
+        if !overlap(&moved, &g.bounds) {
+            continue;
+        }
+        let shown = placed.shown.get(*room).map_or(&[][..], |v| v.as_slice());
+        let faces = surface(*room, g.source);
+        // The point on the room's plane, in the room's own space (its placing turns and moves, never scales).
+        let there = |p: &[f32; 3]| -> [f64; 3] {
+            let q: [f32; 3] = std::array::from_fn(|k| p[k] + g.normal[k] * f.side * d - g.rows[k][3]);
+            std::array::from_fn(|k| f64::from(g.rows[0][k] * q[0] + g.rows[1][k] * q[1] + g.rows[2][k] * q[2]))
+        };
+        let over = |p: &[f32; 3]| {
+            let q = there(p);
+            faces.iter().find(|s| {
+                s.behind > patch.behind
+                    && f64::from(d) < f64::from(s.behind - patch.behind) * resources::ORDER_STEP
+                    && shown.contains(&s.group)
+                    && resources::inside_triangle(&s.p.map(|c| c.map(f64::from)), q)
+            })
+        };
+        if points[..4].iter().all(|p| over(p).is_some())
+            && let Some(cover) = over(&points[4])
+        {
+            let whole = [cover.p[0], cover.p[1], cover.p[2], cover.fourth].map(|c| camera::in_view(&g.rows, c));
+            let filed = resources::Filed { face: [points[0], points[1], points[2], points[3]], cover: whole, steps: cover.behind - patch.behind };
+            let ground = Some(place_on(*room, cover, there(&points[4])));
+            let laid = resources::Patch { bounds: moved, lift: f.side * d, ..*patch };
+            best = Some((d, OnRoom { normal: f.normal, own: f.offset, drawn: f.offset + f.side * d, plane: (g.normal, g.offset), patch: laid, filed, ground }));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Place `q` (in room `room`'s own space) on its face `s`.
+fn place_on(room: usize, s: &resources::SurfaceFace, q: [f64; 3]) -> RoomPlace {
+    let weights = resources::weights_in(&s.p.map(|c| c.map(f64::from)), q).map(|w| w.clamp(0.0, 1.0) as f32);
+    RoomPlace { room, corners: s.corners, weights }
+}
+
+/// The marks' rule between things (`resources::flats_laid` within one mesh): the marks of a model placed by `world` (a
+/// sheet of paper on the ground, over the blood there) that lie on the rooms' faces of farther layers in groups the
+/// picture shows: each face of them that lies wholly along such faces (both halves of a quad; `resources::FACE_POINTS`: each point
+/// going under one by less than `resources::MARK_MOST` or standing off it by less than `resources::LAID_DEEPEST`) and
+/// goes under one or touches it. `round` and `surface` as `laid_on`'s; `side`: the model's (`resources::Flat::side`).
+fn marks_on<'a>(marks: &[resources::Mark], side: f32, world: &Transform, placed: &Placed, round: &[usize], surface: impl Fn(usize, usize) -> &'a [resources::SurfaceFace]) -> Vec<MarkOn> {
+    // How much wider than the rule's own reach a plane or a face is looked for (metres), far over what the numbers round by.
+    const ROUNDING: f32 = 0.01;
+    let (side, flat) = (f64::from(side), f64::from(resources::IN_PLANE));
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if round.is_empty() {
+        return Vec::new();
+    }
+    // A face at a time (its halves are one after the other), each: how far it goes under and what it is over.
+    let mut on_rooms = Vec::new();
+    'faces: for halves in marks.chunk_by(|a, b| a.face == b.face) {
+        let mut found: Option<(f64, MarkOn)> = None;
+        for mark in halves {
+            let corners = mark.corners.map(|c| world.apply(c));
+            let Some((normal, own)) = plane_through(corners[0], corners[1], corners[2]) else { continue };
+            let (n, t) = (normal.map(f64::from), corners.map(|c| c.map(f64::from)));
+            // The face's seven points, then its corners (a face may touch a surface at an edge alone).
+            let points: [[f64; 3]; 10] = std::array::from_fn(|k| resources::FACE_POINTS.get(k).map_or_else(|| t[k - 7], |w| resources::face_point(&t, w)));
+            // How far a plane lies in front of a point along the mark's way, and whether the point may be on a face there.
+            let ahead_of = |g: &PlacedFlat, way: f64, p: [f64; 3]| side * (f64::from(g.offset) - dot(g.normal.map(f64::from), p)) / way;
+            let in_reach = |ahead: f64| (-resources::LAID_DEEPEST..=resources::MARK_MOST).contains(&ahead);
+            // No point is on a face of a plane farther from the mark than `LAID_DEEPEST` (`MARK_MOST` is less), and that face stands
+            // no farther from its plane than `off`: only the planes that near are asked, `ROUNDING` over. And each of the seven
+            // points needs one of them in its reach, or the face lies on nothing: a moving model is asked anew in every picture,
+            // and most of its marks go no further than this.
+            let bounds = box_of(corners.map(|c| [c[0], c[1], c[2], c[0], c[1], c[2]]).iter());
+            let near = round.iter().map(|&j| &placed.flats[j]).filter(|(_, _, g)| within(&bounds, &g.bounds, resources::LAID_DEEPEST as f32 + g.off + ROUNDING));
+            let near = near.map(|(room, first, g)| (*room, *first, g, dot(n, g.normal.map(f64::from)))).filter(|&(.., way)| way > 0.0);
+            if !points[..7].iter().all(|&p| near.clone().any(|(_, _, g, way)| in_reach(ahead_of(g, way, p)))) {
+                continue 'faces;
+            }
+            let mut on = [false; 7];
+            let (mut deepest, mut over) = (0.0f64, Vec::new());
+            // (The frontmost face over its middle, `FACE_POINTS`' first, and how far in front.)
+            let mut middle: Option<(f64, RoomPlace)> = None;
+            for (room, first, g, way) in near {
+                let shown = placed.shown.get(room).map_or(&[][..], |v| v.as_slice());
+                // Each point: how far the plane lies in front of it along the mark's way, and where, in the room's own space
+                // (its placing turns and moves, never scales).
+                let there: [(f64, [f64; 3]); 10] = points.map(|p| {
+                    let ahead = ahead_of(g, way, p);
+                    let q: [f64; 3] = std::array::from_fn(|k| p[k] + n[k] * side * ahead - f64::from(g.rows[k][3]));
+                    (ahead, std::array::from_fn(|k| (0..3).map(|r| f64::from(g.rows[r][k]) * q[r]).sum()))
+                });
+                // The box of the points near enough to be on a face of this plane, in the room's own space, and round it as far as a
+                // face may stand from the plane: a face beside it has none of them.
+                let mut reached = box_of([].iter());
+                for (_, q) in there.iter().filter(|&&(ahead, _)| in_reach(ahead)) {
+                    let q = q.map(|v| v as f32);
+                    reached = std::array::from_fn(|k| if k < 3 { reached[k].min(q[k]) } else { reached[k].max(q[k - 3]) });
+                }
+                let wide = g.off + ROUNDING;
+                let beside = |s: &resources::SurfaceFace| (0..3).any(|k| s.p.iter().all(|c| c[k] < reached[k] - wide) || s.p.iter().all(|c| c[k] > reached[k + 3] + wide));
+                for s in surface(room, g.source).iter().filter(|s| !beside(s) && s.behind > mark.behind && shown.contains(&s.group)) {
+                    let off = resources::LAID_DEEPEST.min(f64::from(s.behind - mark.behind) * resources::ORDER_STEP);
+                    let face = s.p.map(|c| c.map(f64::from));
+                    let mut most = f64::NEG_INFINITY;
+                    for (k, &(ahead, q)) in there.iter().enumerate() {
+                        if ahead <= resources::MARK_MOST && ahead >= -off && resources::inside_triangle(&face, q) {
+                            if let Some(point) = on.get_mut(k) {
+                                *point = true;
+                            }
+                            if k == 0 && middle.is_none_or(|(front, _)| ahead > front) {
+                                middle = Some((ahead, place_on(room, s, q)));
+                            }
+                            most = most.max(ahead);
+                        }
+                    }
+                    if most >= -flat {
+                        deepest = deepest.max(most);
+                        let top = g.patches.iter().find(|(p, _)| p.sheet == s.sheet).map_or(0, |(p, _)| u32::from(p.top));
+                        over.push((first + s.sheet as usize, top));
+                    }
+                }
+            }
+            // (A face with a half that lies on nothing lies on nothing.)
+            if on.contains(&false) {
+                continue 'faces;
+            }
+            let (most, m) = found.get_or_insert_with(|| (0.0, MarkOn { units: Vec::new(), halves: [None; 2], behind: mark.behind, normal, own, drawn: own, over: Vec::new(), ground: None }));
+            *most = most.max(deepest);
+            m.over.extend(over);
+            m.ground = m.ground.or(middle.map(|(_, at)| at));
+            m.units.extend(mark.units);
+            if let Some(half) = m.halves.iter_mut().find(|h| h.is_none()) {
+                *half = Some(corners);
+            }
+        }
+        let Some((deepest, mut m)) = found.filter(|(_, m)| !m.over.is_empty()) else { continue };
+        m.over.sort_unstable();
+        m.over.dedup();
+        m.units.sort_unstable();
+        m.units.dedup();
+        if deepest > flat {
+            m.drawn = m.own + (side * deepest) as f32;
+        }
+        on_rooms.push(m);
+    }
+    on_rooms
+}
+
+/// The box round `boxes`.
+fn box_of<'a>(boxes: impl Iterator<Item = &'a [f32; 6]>) -> [f32; 6] {
+    let none = [f32::INFINITY, f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    boxes.fold(none, |a, b| std::array::from_fn(|k| if k < 3 { a[k].min(b[k]) } else { a[k].max(b[k]) }))
+}
+
+/// Whether two planes are turned one way.
+fn one_way(a: [f32; 3], b: [f32; 3]) -> bool {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] >= resources::SAME_WAY
+}
+
+/// Whether two planes are one (`meet`'s test).
+fn one_plane(a: ([f32; 3], f32), b: ([f32; 3], f32)) -> bool {
+    one_way(a.0, b.0) && (a.1 - b.1).abs() <= resources::IN_PLANE
+}
+
+/// The order among one model's own patches in a room's plane it is laid on (`laid`, each with its unit; `meet` orders
+/// different things only): where two from different depths overlap, the farther layer under, and in one layer the one
+/// that lay deeper (the original files it farther), as `resources::flats_laid` orders one mesh's. Those of one depth lay in
+/// one plane already, ordered by their stacks. Into `over`.
+fn order_laid(laid: &[(usize, OnRoom)], over: &mut Vec<Order>) {
+    for (i, (ua, a)) in laid.iter().enumerate() {
+        for (ub, b) in &laid[i + 1..] {
+            let apart = (a.patch.lift - b.patch.lift).abs() > resources::IN_PLANE;
+            if !apart || !one_plane(a.plane, b.plane) || !overlap(&a.patch.bounds, &b.patch.bounds) {
+                continue;
+            }
+            let deeper = (a.patch.behind, a.patch.lift.abs()) > (b.patch.behind, b.patch.lift.abs());
+            let (under, top) = if deeper { ((ua, a), (ub, b)) } else { ((ub, b), (ua, a)) };
+            over.push((*under.0, *top.0, u32::from(under.1.patch.top) + 1, true));
+        }
+    }
 }
 
 /// One of the order's steps: (the unit under, the unit over it, how many stack steps over, whether by their layers).
@@ -6331,9 +6817,9 @@ fn kind_number(kind: Handed) -> usize {
 }
 
 impl InPlane {
-    /// The frame's order among faces in one plane, each moved sheet's move written into `sheets` (metres); the rooms'
-    /// part kept in `placed` while the rooms stay.
-    fn of(resources: &mut Resources, frame: &Frame, shapes: &[ItemShape], sheets: &mut Vec<u8>, placed: &mut Placed, work: &mut InPlaneWork) -> InPlane {
+    /// The frame's order among faces in one plane, each moved sheet's move written into `sheets` (metres) and the models'
+    /// faces laid on a room's into `on_rooms`; the rooms' part kept in `placed` while the rooms stay.
+    fn of(resources: &mut Resources, frame: &Frame, shapes: &[ItemShape], sheets: &mut Vec<u8>, on_rooms: &mut Vec<LaidOnRoom>, placed: &mut Placed, work: &mut InPlaneWork) -> InPlane {
         // Each thing's place in the hand-over (`Frame::handed`); a thing put in its list without it, after all of them.
         let lengths = [frame.rooms.len(), frame.models.len(), frame.characters.len(), frame.items.len()];
         let mut handed: [Vec<usize>; 4] = std::array::from_fn(|k| Vec::with_capacity(lengths[k]));
@@ -6370,21 +6856,36 @@ impl InPlane {
             .iter()
             .zip(&ids[0])
             .zip(&firsts[0])
-            .map(|((r, &id), &(_, count))| {
-                let mut bits = [0u32; 12];
-                for (k, v) in r.world.rotation.iter().flatten().chain(&r.world.translation).enumerate() {
-                    bits[k] = v.to_bits();
-                }
-                (id, bits, count)
-            })
+            .map(|((r, &id), &(_, count))| (id, placing(&r.world), count))
             .collect();
+        let same_groups = placed.shown.len() == frame.rooms.len() && placed.shown.iter().zip(&frame.rooms).all(|(s, r)| *s == r.groups);
+        if rooms != placed.rooms || !same_groups {
+            placed.models.clear();
+            placed.marks.clear();
+            placed.shown = frame.rooms.iter().map(|r| r.groups.clone()).collect();
+        }
         if rooms != placed.rooms {
             placed.flats.clear();
             placed.cells.clear();
             placed.over.clear();
+            placed.laid.clear();
+            placed.raised.clear();
+            placed.boxes.clear();
             for (r, room) in frame.rooms.iter().enumerate() {
-                for f in resources.mesh(ids[0][r]).map_or(&[][..], |m| m.flats.as_slice()) {
-                    placed.flats.push((r, firsts[0][r].0, PlacedFlat::of(f, &room.world)));
+                let from = placed.flats.len();
+                for (source, f) in resources.mesh(ids[0][r]).map_or(&[][..], |m| m.flats.as_slice()).iter().enumerate() {
+                    let first = firsts[0][r].0;
+                    let plane = PlacedFlat { source, ..PlacedFlat::of(f, &room.world) };
+                    for (n, l) in f.laid.iter().enumerate() {
+                        let own = world_plane(&room.world, f.normal, f.offset - l.lift).1;
+                        placed.raised.push((r, l.group, placed.laid.len(), Raised::of(l, &plane, &room.world, first + l.sheet as usize, handed[0][r])));
+                        placed.laid.push((r, source, n, (first + l.sheet as usize, plane.normal, plane.offset, own, placed_filed(&l.filed, &room.world))));
+                    }
+                    placed.flats.push((r, first, plane));
+                }
+                for run in (from..placed.flats.len()).step_by(Placed::RUN) {
+                    let planes = run..(run + Placed::RUN).min(placed.flats.len());
+                    placed.boxes.push((box_of(placed.flats[planes.clone()].iter().map(|f| &f.2.bounds)), planes));
                 }
             }
             for (i, (_, _, f)) in placed.flats.iter().enumerate() {
@@ -6404,16 +6905,97 @@ impl InPlane {
             }
             placed.rooms = rooms;
         }
-        // The models, characters and items placed for this picture.
+        // The models, characters and items placed for this picture. The laid rule for the models: their patches laid on a
+        // surface of their own mesh, and those laid on a room's (`laid_on`), each drawn in the room's plane and put there
+        // among its faces as one more plane of the model's, after all the models' own.
         work.count = 0;
+        let mut lifts_now: Vec<Lift> = Vec::new();
+        // (The models' own faces drawn nearer than they lie, each with its lift among those.)
+        let mut raised_now: Vec<(usize, Raised)> = Vec::new();
+        let mut laid_planes: Vec<(usize, usize, OnRoom)> = Vec::new();
+        let mut among: Vec<Order> = Vec::new();
         for (n, model) in frame.models.iter().enumerate() {
             let first = sheets_of(&mut units, ids[1][n]);
             firsts[1].push(first);
-            for f in resources.mesh(ids[1][n]).map_or(&[][..], |m| m.flats.as_slice()) {
-                work.next(handed[1][n], first.0).place(f, &model.world);
+            let Some(mesh) = resources.mesh(ids[1][n]) else { continue };
+            let from = work.count;
+            for f in &mesh.flats {
+                let plane = work.next(handed[1][n], first.0);
+                plane.place(f, &model.world);
+                for l in &f.laid {
+                    raised_now.push((lifts_now.len(), Raised::of(l, plane, &model.world, first.0 + l.sheet as usize, handed[1][n])));
+                    let ((normal, offset), own) = (world_plane(&model.world, f.normal, f.offset), world_plane(&model.world, f.normal, f.offset - l.lift).1);
+                    lifts_now.push((first.0 + l.sheet as usize, normal, offset, own, placed_filed(&l.filed, &model.world)));
+                }
+            }
+            let key = (ids[1][n], placing(&model.world));
+            if !placed.models.contains_key(&key) {
+                let mut on = Vec::new();
+                let round = planes_round(placed, &box_of(work.moving[from..work.count].iter().map(|f| &f.2.bounds)));
+                let surface = |r: usize, source: usize| resources.mesh(ids[0][r]).and_then(|m| m.flats.get(source)).map_or(&[][..], |f| f.surface.as_slice());
+                // (A moving model is asked anew in every picture, and few of its planes have one round it turned their way:
+                // only those planes' patches are placed and asked.)
+                for (_, _, f) in work.moving[from..work.count].iter().filter(|f| round.iter().any(|&j| one_way(f.2.normal, placed.flats[j].2.normal))) {
+                    for (patch, bounds) in f.patches().iter().filter(|(p, _)| p.lift == 0.0) {
+                        on.extend(laid_on(f, patch, &bounds.get(), placed, &round, surface));
+                    }
+                }
+                // A patch of the model's already in a plane another of its patches is laid on takes its place in that
+                // order with it (`order_laid`), laid nowhere itself.
+                let mut there = Vec::new();
+                for (_, _, f) in &work.moving[from..work.count] {
+                    let plane = (f.normal, f.offset);
+                    if on.iter().any(|o| one_plane(plane, o.plane)) {
+                        let filed = resources::Filed { face: [[0.0; 3]; 4], cover: [[0.0; 3]; 4], steps: 0 };
+                        there.extend(f.patches().iter().map(|(p, b)| OnRoom { filed, ground: None, normal: f.normal, own: f.offset, drawn: f.offset, plane, patch: resources::Patch { bounds: b.get(), lift: 0.0, ..*p } }));
+                    }
+                }
+                there.retain(|t: &OnRoom| !on.iter().any(|o: &OnRoom| o.patch.sheet == t.patch.sheet));
+                on.append(&mut there);
+                // The model's marks lying at a slant on the rooms: a unit the laid rule took keeps that.
+                if !mesh.marks.is_empty() {
+                    let side = mesh.flats.first().map_or(-1.0, |f| f.side);
+                    let mut marks = marks_on(&mesh.marks, side, &model.world, placed, &round, surface);
+                    marks.retain(|m| !on.iter().any(|o| o.patch.lift != 0.0 && m.units.contains(&o.patch.sheet)));
+                    placed.marks.insert(key, (marks, true));
+                }
+                placed.models.insert(key, (on, true));
+            }
+            if !mesh.marks.is_empty() {
+                if let Some((on, used)) = placed.marks.get_mut(&key) {
+                    *used = true;
+                    // (Asked against no one face: it lies at its surface's own place in the order, its layer over it.)
+                    let filed = resources::Filed { face: [[0.0; 3]; 4], cover: [[0.0; 3]; 4], steps: 1 };
+                    for (m, &own) in on.iter().flat_map(|m| m.units.iter().map(move |u| (m, u))) {
+                        let unit = first.0 + own as usize;
+                        if m.drawn != m.own {
+                            on_rooms.extend(m.ground.map(|at| LaidOnRoom { model: n, unit: own, at }));
+                            let (raise, side) = ((m.drawn - m.own).abs(), (m.drawn - m.own).signum());
+                            let top = mesh.flats.iter().flat_map(|f| &f.patches).find(|p| p.sheet == own).map_or(0, |p| u32::from(p.top));
+                            raised_now.push((lifts_now.len(), Raised { unit, handed: handed[1][n], behind: m.behind, top, halves: m.halves, way: m.normal.map(|v| v * side), drawn: m.drawn * side, raise }));
+                            lifts_now.push((unit, m.normal, m.drawn, m.own, filed));
+                        }
+                        among.extend(m.over.iter().map(|&(under, top)| (under, unit, top + 1, true)));
+                    }
+                }
+            }
+            if let Some((on, used)) = placed.models.get_mut(&key) {
+                *used = true;
+                let laid: Vec<(usize, OnRoom)> = on.iter().map(|o| (first.0 + o.patch.sheet as usize, *o)).collect();
+                order_laid(&laid, &mut among);
+                for (unit, o) in laid.into_iter().filter(|(_, o)| o.patch.lift != 0.0) {
+                    lifts_now.push((unit, o.normal, o.drawn, o.own, o.filed));
+                    on_rooms.extend(o.ground.map(|at| LaidOnRoom { model: n, unit: o.patch.sheet, at }));
+                    laid_planes.push((handed[1][n], first.0, o));
+                }
             }
         }
+        placed.marks.retain(|_, m| std::mem::take(&mut m.1));
+        placed.models.retain(|_, m| std::mem::take(&mut m.1));
         let models_end = work.count;
+        for (rank, first, o) in laid_planes {
+            work.next(rank, first).place_one(o.plane.0, o.plane.1, 1.0, o.patch);
+        }
         let mut character_meshes = Vec::with_capacity(frame.characters.len());
         let mut k = 0;
         for (c, character) in frame.characters.iter().enumerate() {
@@ -6434,6 +7016,26 @@ impl InPlane {
                 k += 1;
             }
         }
+        // Which laid patches are drawn over their surface this picture. (A room's patch on a surface this picture does not
+        // show lies on nothing: drawn at its own depth. Nor one the original files behind its cover from here: the cover
+        // hides it.)
+        let eye = frame.camera.world.translation;
+        let way = std::array::from_fn(|k| frame.camera.world.rotation[k][2]);
+        let on_shown = |&(r, source, n, _): &(usize, usize, usize, Lift)| {
+            let on = resources.mesh(ids[0][r]).and_then(|m| m.flats.get(source)).and_then(|f| f.laid.get(n)).map_or(&[][..], |l| l.on.as_slice());
+            on.iter().any(|g| frame.rooms[r].groups.contains(g))
+        };
+        let over_it = |l: &Lift| resources::filed_over(&l.4, eye, way);
+        // The faces so drawn that an effect may lie on (`effect_on`).
+        let mut raised_faces = std::mem::take(&mut work.raised);
+        raised_faces.clear();
+        if !frame.items.is_empty() {
+            let rooms = placed.raised.iter().filter(|(r, group, at, _)| frame.rooms[*r].groups.contains(group) && on_shown(&placed.laid[*at]) && over_it(&placed.laid[*at].3));
+            let models = raised_now.iter().filter(|(at, _)| over_it(&lifts_now[*at]));
+            let rooms = rooms.map(|(r, _, _, f)| Raised { handed: handed[0][*r], ..*f });
+            raised_faces.extend(rooms.chain(models.map(|m| m.1)).filter_map(|f| Some((f, f.seen_from(eye)?))));
+        }
+        let mut raised_items: Vec<(usize, f32)> = Vec::new();
         // The items' planes: an item is placed only where its plane is a mesh's or another item's (a snowflake facing
         // the camera lies in none, a ring on the ground in the ground's).
         let mut item_units: Vec<usize> = Vec::with_capacity(frame.items.len());
@@ -6466,6 +7068,11 @@ impl InPlane {
             let lift = lying_on(&shape.corners, placed, &work.moving[..models_end]);
             lifts.push(lift);
             let c = &shape.corners.map(|p| add3(p, lift));
+            // The faces drawn nearer than they lie that it lies on: over each, as the game paints it.
+            for (f, share) in faces_under(c, handed[3][e], &raised_faces, eye) {
+                among.push((f.unit, unit, f.top + 1, f.behind != EFFECT_BEHIND));
+                raised_items.push((unit, share));
+            }
             for t in [[0, 1, 2], [2, 1, 3]] {
                 if let Some((normal, offset)) = plane_through(c[t[0]], c[t[1]], c[t[2]]) {
                     let bounds = std::array::from_fn(|k| {
@@ -6473,8 +7080,8 @@ impl InPlane {
                         if k < 3 { v.fold(f32::INFINITY, f32::min) } else { v.fold(f32::NEG_INFINITY, f32::max) }
                     });
                     // An effect is seen from both sides: it lies in its plane either way.
-                    for (normal, offset) in [(normal, offset), (normal.map(|v| -v), -offset)] {
-                        candidates.push((handed[3][e], unit, normal, offset, bounds));
+                    for (normal, offset, side) in [(normal, offset, 1.0), (normal.map(|v| -v), -offset, -1.0)] {
+                        candidates.push((handed[3][e], unit, normal, offset, side, bounds));
                     }
                 }
             }
@@ -6483,14 +7090,15 @@ impl InPlane {
         fill_cells(&mut work.cells, work.moving[..work.count].iter().map(key));
         fill_cells(&mut work.by_items, candidates.iter().map(|c| resources::plane_key(c.2, c.3)));
         let not_items = work.count;
-        for (i, &(rank, unit, normal, offset, bounds)) in candidates.iter().enumerate() {
+        for (i, &(rank, unit, normal, offset, side, bounds)) in candidates.iter().enumerate() {
             let other_item = |cell: &[i32; 4]| in_cell(&work.by_items, cell).iter().any(|&j| j != i && candidates[j].1 != unit);
             if cells_near(normal, offset).iter().any(|c| placed.cells.contains_key(c) || !in_cell(&work.cells, c).is_empty() || other_item(c)) {
-                let patch = resources::Patch { sheet: 0, group: 0, behind: EFFECT_BEHIND, bounds, top: 0 };
-                work.next(rank, unit).place_one(normal, offset, patch);
+                let patch = resources::Patch { sheet: 0, group: 0, behind: EFFECT_BEHIND, bounds, top: 0, lift: 0.0 };
+                work.next(rank, unit).place_one(normal, offset, side, patch);
             }
         }
         work.candidates = candidates;
+        work.raised = raised_faces;
         // The items' planes put in their cells after the others' (the lists as one fill of all of them gives).
         for i in not_items..work.count {
             work.cells.entry(key(&work.moving[i])).or_default().push(i);
@@ -6500,6 +7108,7 @@ impl InPlane {
         let over = &mut work.over;
         over.clear();
         over.extend_from_slice(&placed.over);
+        over.extend_from_slice(&among);
         let boxes = &mut work.boxes;
         for (i, (rank, first, f)) in moving.iter().enumerate() {
             let a = WorldFlat { handed: *rank, first: *first, flat: f };
@@ -6507,6 +7116,10 @@ impl InPlane {
                 for &j in placed.cells.get(&cell).map_or(&[][..], |v| v.as_slice()) {
                     let (r, first, g) = &placed.flats[j];
                     meet(&a, &WorldFlat { handed: handed[0][*r], first: *first, flat: g }, boxes, over);
+                }
+                // (Two effects' planes each lie both ways: what they are to each other the one way, they are the other way too.)
+                if i >= not_items && f.side < 0.0 {
+                    continue;
                 }
                 for &j in in_cell(&work.cells, &cell) {
                     let (rank, first, g) = &moving[j];
@@ -6517,21 +7130,51 @@ impl InPlane {
             }
         }
         let raised = raise(units, over);
-        // Each mesh's sheets' moves, where any of them moves.
+        // Each laid patch's share of its depth this picture (`lift_share`), 1 for every other unit.
+        let mut shares = vec![1.0f32; units];
+        for &(unit, normal, drawn, own, _) in placed.laid.iter().filter(|l| on_shown(l)).map(|l| &l.3).chain(&lifts_now).filter(|l| over_it(l)) {
+            if let Some(s) = shares.get_mut(unit) {
+                *s = lift_share(eye, normal, drawn, own);
+            }
+        }
+        // And each effect's lying on such a face: the nearest of those it lies on. (Each by itself, not the effects lying
+        // on one another with it: they are blends that write no depth, no texel of the blood's, the rain's, the slime's and
+        // the dirt's pictures solid, so none hides another however they are raised.)
+        for (unit, share) in raised_items {
+            shares[unit] = shares[unit].min(share);
+        }
+        // Each mesh's sheets' moves and shares (two numbers a sheet: scene.wgsl `nearer_of`), where any of them moves.
         let mut written = |(first, count): (usize, u32)| -> f32 {
             let moves = &raised[first..first + count as usize];
-            if moves.iter().all(|&r| r == 0) {
+            let share = &shares[first..first + count as usize];
+            // (Each asked whole, not to its first that moves: the rooms have thousands, and asked so they go many at a time.)
+            if moves.iter().fold(0, |any, &r| any | r) == 0 && share.iter().fold(true, |all, &s| all & (s == 1.0)) {
                 return 0.0;
             }
-            let base = sheets.len() / 4;
-            for &r in moves {
+            let base = sheets.len() / 8;
+            for (&r, &s) in moves.iter().zip(share) {
                 sheets.extend_from_slice(&(r as f32 * STACK_STEP).to_le_bytes());
+                sheets.extend_from_slice(&s.to_le_bytes());
             }
             -((base + 1) as f32)
         };
         let owners = firsts.map(|list| list.into_iter().map(&mut written).collect());
         let items = item_units.iter().map(|&unit| raised[unit] as f32 * STACK_STEP).collect();
-        InPlane { owners, character_meshes, items, lifts }
+        // (An item's sheet is its share alone, its moves its own bias; a draw's passes one sheet.)
+        let mut on_raised: Vec<f32> = Vec::with_capacity(item_units.len());
+        for (e, &unit) in item_units.iter().enumerate() {
+            let now = match on_raised.last() {
+                Some(&before) if item_units[e - 1] == unit => before,
+                _ if shares[unit] == 1.0 => 0.0,
+                _ => {
+                    sheets.extend_from_slice(&0.0f32.to_le_bytes());
+                    sheets.extend_from_slice(&shares[unit].to_le_bytes());
+                    -((sheets.len() / 8) as f32)
+                }
+            };
+            on_raised.push(now);
+        }
+        InPlane { owners, character_meshes, items, lifts, on_raised }
     }
 
     /// `Draw::extra.w` for room `n`, model `n` or character `n`'s mesh `m`.
@@ -6544,6 +7187,42 @@ impl InPlane {
 /// The game's unit of length (metres): the game places and draws in whole 256ths of a metre, a room's corners and an
 /// effect's alike.
 const GAME_UNIT: f32 = 1.0 / 256.0;
+
+/// How deep a place of the game's drawing order is (metres): 8 of its units (Version 1's gfx/mesh.rs `entry`).
+const ORDER_PLACE: f32 = 8.0 * GAME_UNIT;
+
+/// How much farther than its place's own depth each item the game links at a fixed place of its drawing order is drawn
+/// (metres; `Item::ordered_at`; 0 for every other item, none at all where the frame has none). At one place the game
+/// draws the thing linked first last, over the others (each is linked in front of those already there: `InPlane`'s
+/// rule, here between things that share a place, not a plane). Given the place's one depth alone, the card chose
+/// between them by its rounding, pixel by pixel and picture by picture (the flashlight's reflection in the sewers'
+/// water in shards over the solid ring of its glow: docs/notes/coplanar-faces.md). So each is drawn a stack's step
+/// farther than the one handed over before it at its place, and all of them within the place's own depth, however many
+/// they are, so nothing at another place changes sides with them. The see-through ones are laid by it too, the farther
+/// first (`Cmd::place`). Only where their order shows do two take a step: two adds with no picture, or two subtracts (no
+/// solid texel: they write no depth), hide nothing of each other and come out the same either way, and stay at one
+/// depth (the endings' lights, the Flauros's).
+fn within_places(items: &[Item], shapes: &[ItemShape]) -> Vec<f32> {
+    if items.iter().all(|i| i.ordered_at.is_none()) {
+        return Vec::new();
+    }
+    // Each place, by its depth: how many steps deep its last thing lies, and which way it blends (0: its order shows).
+    let mut places: HashMap<u32, (u32, u32)> = HashMap::new();
+    let mut steps = vec![0u32; items.len()];
+    for (e, item) in items.iter().enumerate() {
+        let Some(at) = item.ordered_at else { continue };
+        // (A pass of the draw before it is that draw's thing: `InPlane`.)
+        if e > 0 && items[e - 1].ordered_at == item.ordered_at && shapes[e - 1].corners == shapes[e].corners {
+            steps[e] = steps[e - 1];
+            continue;
+        }
+        let way = if shapes[e].picture.is_empty() { hold_of(item.blend) } else { 0 };
+        steps[e] = places.get(&at.to_bits()).map_or(0, |&(last, was)| last + u32::from(way == 0 || way != was));
+        places.insert(at.to_bits(), (steps[e], way));
+    }
+    let step = |at: f32| places.get(&at.to_bits()).map_or(0.0, |&(last, _)| STACK_STEP.min(ORDER_PLACE / (last + 1) as f32));
+    items.iter().zip(&steps).map(|(i, &n)| i.ordered_at.map_or(0.0, |at| n as f32 * step(at))).collect()
+}
 
 /// How far an effect of corners `corners` is moved onto the face of a room or a model (`rooms`' planes, `models`) it
 /// lies on: none, or the way to the nearest such face's plane whose faces it lies over, where that plane runs as the
@@ -6643,16 +7322,22 @@ fn meet(wa: &WorldFlat, wb: &WorldFlat, boxes: &mut [Vec<(usize, [f32; 6])>; 2],
 /// a sheet cannot hold both, so of such a ring the order between two layers holds and the hand-over's between things
 /// of one layer gives way (the order's own priority: a face's place is its depth plus its layer's steps first).
 fn raise(units: usize, over: &mut Vec<Order>) -> Vec<u32> {
+    // (Nearly always they close no ring, and each holds.)
+    if let Some(raised) = heights(units, over) {
+        return raised;
+    }
     // The layers' orders first, then the hand-over's; each kept unless it would close a ring.
     over.sort_unstable_by_key(|&(under, top, steps, layers)| (!layers, under, top, steps));
     over.dedup();
-    let mut after: HashMap<usize, Vec<(usize, u32)>> = HashMap::new();
+    let mut kept: Vec<Order> = Vec::with_capacity(over.len());
+    // The orders kept by the unit under them, and the last question each unit was met in.
+    let mut after: Vec<Vec<usize>> = vec![Vec::new(); units];
+    let mut met = vec![0usize; units];
     let mut stack: Vec<usize> = Vec::new();
-    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    for &(under, top, steps, _) in over.iter() {
+    for (n, &order) in over.iter().enumerate() {
         // Whether `under` is already over `top`, through the orders kept so far.
+        let (under, top, ..) = order;
         stack.clear();
-        seen.clear();
         stack.push(top);
         let mut ring = false;
         while let Some(u) = stack.pop() {
@@ -6660,39 +7345,49 @@ fn raise(units: usize, over: &mut Vec<Order>) -> Vec<u32> {
                 ring = true;
                 break;
             }
-            for &(v, _) in after.get(&u).map_or(&[][..], |v| v.as_slice()) {
-                if seen.insert(v) {
+            for &v in &after[u] {
+                if met[v] != n + 1 {
+                    met[v] = n + 1;
                     stack.push(v);
                 }
             }
         }
         if !ring {
-            after.entry(under).or_default().push((top, steps));
+            after[under].push(top);
+            kept.push(order);
         }
     }
-    // Each unit as high as the longest way up to it, in an order where every unit comes after those under it.
-    let mut into: HashMap<usize, u32> = HashMap::new();
-    for list in after.values() {
-        for &(v, _) in list {
-            *into.entry(v).or_default() += 1;
-        }
+    heights(units, &kept).unwrap_or_else(|| vec![0; units])
+}
+
+/// Each unit as high as the longest way up to it by `over`, asked in an order where every unit comes after those under it;
+/// none where the orders close a ring, and there is no such order.
+fn heights(units: usize, over: &[Order]) -> Option<Vec<u32>> {
+    // Each unit's orders one after the other: its last in `over` (`last`), and each one's before it (`before`); their places
+    // from 1, 0 for none. And how many lie under each unit still to be asked.
+    let (mut last, mut into, mut before) = (vec![0u32; units], vec![0u32; units], Vec::with_capacity(over.len()));
+    for (n, &(under, top, ..)) in over.iter().enumerate() {
+        before.push(last[under]);
+        last[under] = n as u32 + 1;
+        into[top] += 1;
     }
-    let mut ready: Vec<usize> = after.keys().copied().filter(|u| !into.contains_key(u)).collect();
-    ready.sort_unstable();
-    let mut raised = vec![0u32; units];
+    let first = |&(n, &(under, ..)): &(usize, &Order)| before[n] == 0 && into[under] == 0;
+    let mut ready: Vec<usize> = over.iter().enumerate().filter(first).map(|(_, o)| o.0).collect();
+    let (mut raised, mut asked) = (vec![0u32; units], 0);
     while let Some(u) = ready.pop() {
-        for &(v, steps) in after.get(&u).map_or(&[][..], |v| v.as_slice()) {
-            raised[v] = raised[v].max(raised[u] + steps);
-            let left = into.get_mut(&v).map_or(0, |n| {
-                *n -= 1;
-                *n
-            });
-            if left == 0 {
-                ready.push(v);
+        let mut at = last[u] as usize;
+        while at > 0 {
+            let (_, top, steps, _) = over[at - 1];
+            raised[top] = raised[top].max(raised[u] + steps);
+            into[top] -= 1;
+            if into[top] == 0 {
+                ready.push(top);
             }
+            asked += 1;
+            at = before[at - 1] as usize;
         }
     }
-    raised
+    (asked == over.len()).then_some(raised)
 }
 
 /// Whether the boxes of two planes' faces overlap: along each way both reach, by more than a touch (faces meeting at
@@ -6798,6 +7493,12 @@ fn add_part(
             }
             Texels::Picture(id)
         }
+        // A room's or a map model's face the disc gives no material: the game shows nothing of it (it draws it from a place
+        // that holds no picture, every texel clear: V1's gfx/material.rs `apply_material`), so it is not drawn, and
+        // casts nothing. They are the artists' leavings: backs of walls, and the ground a small thing was built on, a
+        // square of 9 m that goes with the thing wherever it is placed (docs/notes/no-material.md). A solid thing with no
+        // material stays, white in its room's light (`GpuMesh::solid_bare`): the drawbridge's four levers.
+        None if how.lit == SURFACE && !mesh.solid_bare.get(part).is_some_and(|&s| s) => return,
         None if see_through && blend != Blend::Opaque => Texels::WhiteSeeThrough,
         None => Texels::WhiteSolid,
     };
@@ -7136,14 +7837,16 @@ fn item_shape<'a>(item: &'a Item, camera: &engine::scene::Camera, rows: &[[f32; 
 }
 
 /// An effect's draw, of its shape (`item_shape`); `in_plane`: how much nearer the game's order among faces at one
-/// depth draws it over what it lies on (`InPlane`), besides its own rule's (`Item::nearer`). Drawn for one of the
-/// game's pixels (`only`), an effect that cannot reach it is left out.
+/// depth draws it over what it lies on (`InPlane`), besides its own rule's (`Item::nearer`), or, below 0, how much
+/// farther than its fixed place (`within_places`), and its sheet where it lies on a face drawn nearer than it lies
+/// (`InPlane::on_raised`). Drawn for one of the game's pixels (`only`), an effect that cannot
+/// reach it is left out.
 fn add_item(
     scratch: &mut Scratch,
     resources: &mut Resources,
     item: &Item,
     shape: &ItemShape,
-    in_plane: f32,
+    (in_plane, sheet): (f32, f32),
     rows: &[[f32; 4]; 3],
     only: Option<&camera::GamePixel>,
 ) {
@@ -7171,7 +7874,7 @@ fn add_item(
     }
     let first = scratch.item_corners();
     for k in [0, 1, 2, 1, 3, 2] {
-        let corner = Corner { position: shape.corners[k], normal: shape.normal, place: shape.places[k], shade: shape.shades[k], bone: 0, stack: 0 };
+        let corner = Corner { position: shape.corners[k], normal: shape.normal, place: shape.places[k], shade: shape.shades[k], bone: 0, stack: u32::from(sheet != 0.0) << 8 };
         corner.write(&mut scratch.item_shapes);
     }
     let geometry = Geometry::Items { first, count: 6 };
@@ -7184,7 +7887,8 @@ fn add_item(
     let identity = rows_of(&Transform::IDENTITY);
     let lit = if item.lit { LIT_ITEM } else { AS_HANDED };
     let dither = item.dither as u8 as f32;
-    let at = item.ordered_at.unwrap_or(0.0);
+    // (At a fixed place of the order, or by its sheet, or neither: the record's one number for all three.)
+    let at = item.ordered_at.map_or(sheet, |at| at - in_plane);
     // (Laid in the game's order by its middle, as near as the game draws it.)
     let middle = shape.corners.iter().map(|&c| camera::in_view(rows, c)[2]).sum::<f32>() / 4.0;
     let how = How {
@@ -7359,6 +8063,12 @@ const LEFT_BEHIND: wgpu::BlendComponent =
 /// The alpha of what is behind kept as it is.
 pub(crate) const KEEP: wgpu::BlendComponent =
     wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+/// An add's on the mark of HDR's over picture: what is behind times 1 plus the new one's, so kept to the last bit by
+/// every draw but dust, which alone lays anything there (scene.wgsl `over_add`), and nothing where nothing is.
+const DUSTED: wgpu::BlendComponent =
+    wgpu::BlendComponent { src_factor: wgpu::BlendFactor::DstAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+/// Dust's `Draw::light.w` (`Frame::dust`; scene.wgsl `over_add`): neither a light layer's 1 nor 0.
+const DUST: f32 = -1.0;
 
 pub(crate) fn target(format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, write: bool) -> Option<wgpu::ColorTargetState> {
     let write_mask = if write { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() };
@@ -7628,7 +8338,7 @@ fn scene_pipelines(gpu: &Gpu, module: &wgpu::ShaderModule, layouts: &SceneLayout
                 planes(both(COVER), Some(Some(wgpu::BlendState { color: half(wgpu::BlendFactor::One), alpha: brightest })), both(half(wgpu::BlendFactor::Zero))),
             );
             let subtract = with(blending(blended(SUBTRACT)), planes(both(SUBTRACT), None, None));
-            let add = with(blending(blended(ADD)), planes(both(ADD), Some(Some(wgpu::BlendState { color: ADD, alpha: brightest })), None));
+            let add = with(blending(blended(ADD)), planes(Some(Some(wgpu::BlendState { color: ADD, alpha: DUSTED })), Some(Some(wgpu::BlendState { color: ADD, alpha: brightest })), None));
             let hold = with(blending(blended(GREATER)), planes(both(GREATER), None, None));
             if !ordered {
                 drawn.insert(kind(Blend::Average, true, false), one(fragment("fs_average", "fs_average_hdr"), &over, false, true, one_sided));
@@ -7888,7 +8598,7 @@ fn looks_pipelines(
             planes(both(COVER), Some(Some(wgpu::BlendState { color: half(wgpu::BlendFactor::One), alpha: brightest })), both(half(wgpu::BlendFactor::Zero))),
         );
         let subtract = with(blending(blended(SUBTRACT)), planes(both(SUBTRACT), None, None));
-        let add = with(blending(blended(ADD)), planes(both(ADD), Some(Some(wgpu::BlendState { color: ADD, alpha: brightest })), None));
+        let add = with(blending(blended(ADD)), planes(Some(Some(wgpu::BlendState { color: ADD, alpha: DUSTED })), Some(Some(wgpu::BlendState { color: ADD, alpha: brightest })), None));
         let hold = with(blending(blended(GREATER)), planes(both(GREATER), None, None));
         if !ordered {
             drawn.insert(kind(Blend::Average, true, false), one(fragment("fs_average_looks", "fs_average_hdr_looks"), &over, false, true));
@@ -7979,6 +8689,9 @@ fn canvas_pipelines(gpu: &Gpu, module: &wgpu::ShaderModule, layout: &wgpu::Pipel
 #[cfg(test)]
 #[path = "same_plane_check.rs"]
 mod same_plane_check;
+#[cfg(test)]
+#[path = "laid_check.rs"]
+mod laid_check;
 
 #[cfg(test)]
 mod tests {

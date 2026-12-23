@@ -175,11 +175,12 @@ pub(crate) fn keep_at_once(w: &mut World) {
 
 /// After the game's step, with the window's rule on: the options kept in the settings file as they change (the owner's
 /// menus, Nov 15: Version 1 kept its settings as they changed). On the Options screen a change is written once it has
-/// stood still for `SETTLE_FRAMES`; leaving the Options screen or the save screen writes at once what is left (the
-/// original lost all of them at the next start, a bug fixed). With them go Black Level's settings, HDR's and the
-/// Graphics page's (the picture's and the window's full screen), each in its own keys (the keys SH Studio
-/// writes). An ending's unlock or a tip seen is written at once (`keep_at_once`). A demo's never. A change the file did not take (a failed write: logged) waits in the settings and is
-/// written with the next change, or tried again at the next moment.
+/// stood still for `SETTLE_FRAMES`; leaving the Options screen or the save screen writes at once what is left, as does the
+/// game's end there (`keep_options_at_the_end`): the original lost all of them at the next start, a bug fixed. With them
+/// go Black Level's settings, HDR's and the Graphics page's (the picture's and the window's full screen), each in its own
+/// keys (the keys SH Studio writes). An ending's unlock or a tip seen is written at once (`keep_at_once`). A demo's never.
+/// A change the file did not take (a failed write: logged) waits in the settings and is written with the next change, or
+/// tried again at the next moment.
 pub fn keep_options(w: &mut World, settings: &mut Settings) {
     if !w.kept_options.on {
         return;
@@ -268,6 +269,15 @@ pub fn keep_options(w: &mut World, settings: &mut Settings) {
         }
     }
     w.kept_options.kept = Some(w.options.clone());
+}
+
+/// The window's game ends (Cmd+Q, the window closed): a change on the Options screen still settling is written now, as on
+/// leaving the screen. With none waiting, nothing is done.
+pub fn keep_options_at_the_end(w: &mut World, settings: &mut Settings) {
+    if w.kept_options.quiet > 0 {
+        keep_at_once(w);
+        keep_options(w, settings);
+    }
 }
 
 /// The window's full screen as the file keeps it: `fullscreen=on` or `off` (off when none).
@@ -541,6 +551,39 @@ mod tests {
         assert_eq!(settings.get("fullscreen"), Some("on"));
         keep_options(&mut w, &mut settings);
         assert_eq!(settings.get("fullscreen"), Some("off"), "kept once it stood still");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The game ended while a change on the Options screen was still settling: written then, and in the file; with nothing
+    /// settling, or in a check run, the end writes nothing.
+    #[test]
+    fn a_change_still_settling_is_kept_at_the_end() {
+        let dir = std::env::temp_dir().join(format!("sh-options-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("settings.txt");
+        let mut settings = Settings::open(&path);
+        let mut w = World::new(Arc::new(GameData::default()));
+        w.states.previous = GameState::MainMenu;
+        w.states.game_state = GameState::Options;
+        w.options.brightness = 6;
+        keep_options(&mut w, &mut settings);
+        keep_options_at_the_end(&mut w, &mut settings);
+        assert!(!path.exists(), "a check run");
+        keep_options_from_now(&mut w);
+        keep_options(&mut w, &mut settings);
+        w.picture.size = 2;
+        keep_options(&mut w, &mut settings);
+        assert_eq!(settings.get("picture.size"), None, "still settling");
+        keep_options_at_the_end(&mut w, &mut settings);
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.contains("picture.size=2\n") && written.contains("game.brightness=6\n"), "{written}");
+        // In play, full screen not yet as the file says (the window still opening): the end leaves the file's word.
+        w.states.previous = GameState::InGame;
+        w.states.game_state = GameState::InGame;
+        w.window.in_fullscreen = true;
+        keep_options(&mut w, &mut settings);
+        keep_options_at_the_end(&mut w, &mut settings);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -32,9 +32,9 @@
 //! over it, `objects::face_texel`, and at the finest of the models that darken it, `Baker::stands`), each in a file of
 //! its own.
 //!
-//! **While playing nothing is traced** (`Ground::load`): a room's file is read off the drawing's thread when it first
-//! shows, and its picture laid whole into the atlas (a room or two a frame). A model standing still where a placement
-//! was baked has its file read off the drawing's thread and laid, and taken off the step it goes (`still`); a model
+//! **While playing nothing is traced** (`Ground::load`): a room's file is read off the drawing's thread when its mesh is
+//! loaded (`ahead`), and its picture laid whole into the atlas in the first frame that shows it. A model standing still
+//! where a placement was baked has its file read off the drawing's thread and laid, and taken off the step it goes (`still`); a model
 //! that moves has none. What is read off the drawing's thread is laid in the order it was asked for, never as the
 //! threads hand it in (`lay_in_order`): where each chart lies in the atlas changes how its places round, so the atlas
 //! is laid out alike, and the picture drawn the same, on every run. Characters ground what is near them live
@@ -60,10 +60,15 @@ use engine::scene::{Blend, Frame, Transform};
 use crate::device::Gpu;
 use crate::resources::{Marks, MeshId, Resources};
 
+use ahead::{Ahead, Bake};
+
+pub(crate) mod ahead;
 mod atlas;
+mod mirrored;
 mod objects;
 mod rooms;
 mod still;
+pub(crate) mod surface;
 
 pub use objects::{PlacementGround, RoomTake, placement_file, read_placement, write_placement};
 
@@ -478,7 +483,7 @@ pub(crate) struct Ground {
     /// The places' bytes changed since they were last written to the card (written once a frame: `flush_places`).
     places_changed: Vec<std::ops::Range<usize>>,
     /// Texels to write into the atlas with the frame's others (`flush_texels`): where, the size, the texels.
-    texels_waiting: Vec<([u32; 3], [u32; 2], Vec<u8>)>,
+    texels_waiting: Vec<([u32; 3], [u32; 2], Texels)>,
     blocks: atlas::Blocks,
     baked: HashMap<Key, Baked>,
     /// The meshes' records as the grounding reads them (by id).
@@ -492,9 +497,13 @@ pub(crate) struct Ground {
     pub grew: bool,
     /// Each room's baked grounding by its mesh's name (`RoomAt`), and the rooms read waiting for room in the atlas.
     rooms: HashMap<String, RoomAt>,
-    waiting: Vec<(String, RoomGround)>,
+    waiting: Vec<(String, Bake)>,
     /// The rooms read off the drawing's thread, as they come in, each with the number it was asked with.
-    arrived: (std::sync::mpsc::Sender<(u64, String, Option<RoomGround>)>, std::sync::mpsc::Receiver<(u64, String, Option<RoomGround>)>),
+    arrived: (ahead::Asked, std::sync::mpsc::Receiver<(u64, String, Option<Bake>)>),
+    /// The rooms' bakes read ahead (`ahead`; none: no records).
+    ahead: Option<Arc<Ahead>>,
+    /// The still placements worked off the drawing's thread, as they come in.
+    stills: (std::sync::mpsc::Sender<still::Done>, std::sync::mpsc::Receiver<still::Done>),
     /// What came in off the drawing's thread (rooms and still placements read) by the number it was asked with, laid in
     /// that order (`lay_in_order`); the number the next ask takes, and the next to lay.
     came: BTreeMap<u64, Came>,
@@ -502,6 +511,8 @@ pub(crate) struct Ground {
     next_lay: u64,
     /// The still models' grounding (`still`).
     still: still::Still,
+    /// The places of the pieces of a surface carried on (`mirrored`).
+    pieces: mirrored::Pieces,
 }
 
 /// What owns a chart in the atlas: a conversion's bake, a room, a still placement, or a room face charted again for
@@ -514,9 +525,16 @@ enum Owner {
     Face(Arc<str>, u32),
 }
 
+/// Texels to write into the atlas (four bytes each): made on this thread, or in a buffer the card copies from (`ahead`:
+/// where they begin in it, and their rows' bytes).
+enum Texels {
+    Here(Vec<[u8; 4]>),
+    Ready(wgpu::Buffer, u64, u32),
+}
+
 /// What came in off the drawing's thread: a room's file read (none: no file for it), or a still placement read.
 enum Came {
-    Room(String, Option<RoomGround>),
+    Room(String, Option<Bake>),
     Still(still::Done),
 }
 
@@ -530,8 +548,8 @@ enum RoomAt {
 }
 
 /// A room's grounding as the disc's conversion bakes it (`Ground::bake_room`): its charts' picture (`width` by
-/// `height` texels, two bytes each as baked and written: how open to contact, how open to the sky; four once read for
-/// the drawing, as the atlas takes them) and each of its mesh's corners' place in that picture (texels).
+/// `height` texels, two bytes each: how open to contact, how open to the sky) and each of its mesh's corners' place in
+/// that picture (texels).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RoomGround {
     pub width: u32,
@@ -649,8 +667,6 @@ impl Baker {
     }
 }
 
-/// The rooms laid into the atlas at most each frame (each a picture's upload).
-const LOADS_A_FRAME: usize = 1;
 /// A room read and waiting for room in the atlas is let go when it has not been drawn for this many frames (asked
 /// again when it is).
 const WAITS: u64 = 120;
@@ -762,10 +778,13 @@ impl Ground {
             rooms: HashMap::new(),
             waiting: Vec::new(),
             arrived: std::sync::mpsc::channel(),
+            ahead: None,
+            stills: std::sync::mpsc::channel(),
             came: BTreeMap::new(),
             next_ask: 0,
             next_lay: 0,
             still: still::Still::default(),
+            pieces: mirrored::Pieces::new(),
         }
     }
 
@@ -976,48 +995,49 @@ impl Ground {
     }
 
     /// Texels `texels` (`size`, four bytes each) written at `at` with the frame's others (`flush_texels`).
-    fn texels_later(&mut self, at: [u32; 3], size: [u32; 2], texels: Vec<u8>) {
+    fn texels_later(&mut self, at: [u32; 3], size: [u32; 2], texels: Texels) {
         self.texels_waiting.push((at, size, texels));
     }
 
-    /// The texels waiting written into the atlas: one buffer, copied from in one submission (a large still model darkens
-    /// hundreds of room faces, each a small chart: one write each costs more than its bytes).
+    /// The texels waiting written into the atlas, in one submission: those made on this thread by way of one buffer (a
+    /// large still model darkens hundreds of room faces, each a small chart: one write each costs more than its bytes),
+    /// the others from their own.
     fn flush_texels(&mut self, gpu: &Gpu) {
         if self.texels_waiting.is_empty() {
             return;
         }
         let waiting = std::mem::take(&mut self.texels_waiting);
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
-        let mut at = Vec::with_capacity(waiting.len());
-        let mut total = 0usize;
-        for (_, size, _) in &waiting {
-            let row = (size[0] as usize * 4).div_ceil(align) * align;
-            at.push((total, row));
-            total += row * size[1] as usize;
-        }
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ground texels"),
-            size: total as u64,
-            usage: wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let row = |size: &[u32; 2]| (size[0] * 4).next_multiple_of(align);
+        let total: u64 = waiting.iter().filter(|w| matches!(w.2, Texels::Here(_))).map(|(_, size, _)| u64::from(row(size)) * u64::from(size[1])).sum();
+        let made = (total > 0).then(|| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("ground texels"), size: total, usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: true })
         });
-        {
-            let mut view = buffer.slice(..).get_mapped_range_mut();
-            for ((_, size, texels), (start, row)) in waiting.iter().zip(&at) {
-                let width = size[0] as usize * 4;
-                for (y, line) in texels.chunks_exact(width).enumerate() {
-                    view[start + y * row..start + y * row + width].copy_from_slice(line);
-                }
-            }
-        }
-        buffer.unmap();
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ground texels") });
-        for ((place, size, _), (start, row)) in waiting.iter().zip(&at) {
+        let mut view = made.as_ref().map(|b| b.slice(..).get_mapped_range_mut());
+        let mut end = 0u64;
+        for (place, size, texels) in &waiting {
+            let (buffer, offset, row) = match (texels, &made, &mut view) {
+                (Texels::Ready(buffer, offset, row), ..) => (buffer, *offset, *row),
+                (Texels::Here(texels), Some(made), Some(view)) => {
+                    let (from, row) = (end, row(size));
+                    for (y, line) in texels.chunks_exact(size[0] as usize).enumerate() {
+                        view[from as usize + y * row as usize..][..line.len() * 4].copy_from_slice(line.as_flattened());
+                    }
+                    end += u64::from(row) * u64::from(size[1]);
+                    (made, from, row)
+                }
+                _ => continue,
+            };
             encoder.copy_buffer_to_texture(
-                wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: *start as u64, bytes_per_row: Some(*row as u32), rows_per_image: Some(size[1]) } },
+                wgpu::TexelCopyBufferInfo { buffer, layout: wgpu::TexelCopyBufferLayout { offset, bytes_per_row: Some(row), rows_per_image: Some(size[1]) } },
                 wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: 0, origin: wgpu::Origin3d { x: place[0], y: place[1], z: place[2] }, aspect: wgpu::TextureAspect::All },
                 wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
             );
+        }
+        drop(view);
+        if let Some(made) = &made {
+            made.unmap();
         }
         gpu.queue.submit([encoder.finish()]);
     }
@@ -1060,6 +1080,7 @@ impl Ground {
                 if let Some(RoomAt::In { places, count, .. }) = self.rooms.remove(&name) {
                     self.blocks.give(places, count);
                 }
+                self.not_held(&name);
                 self.room.forget(&Owner::Room(name.clone()));
                 self.room_let_go(gpu, &name);
             }
@@ -1068,33 +1089,47 @@ impl Ground {
         }
     }
 
+    /// Room `name` held no more: its bake is read ahead again when the game loads it again.
+    fn not_held(&self, name: &str) {
+        if let Some(ahead) = &self.ahead {
+            ahead.let_go(name);
+        }
+    }
+
     /// The frame's grounding as stored: each room's as the disc's conversion baked it (`bake_room`, read from the
     /// records' `grounding` folder off the drawing's thread and laid into the atlas when it is in), and each still
-    /// model's as traced the first time it stood where it stands (`still`): each room's and model's places' start
-    /// (`u32::MAX`: none, or not in yet), in the frame's order. Nothing is traced on this thread.
-    pub fn load(&mut self, gpu: &Gpu, frame: &Frame, resources: &Resources) -> (Vec<u32>, Vec<u32>) {
+    /// model's as traced the first time it stood where it stands (`still`), laid for the grounding as `look` sets it: each
+    /// room's and model's places' start (`u32::MAX`: none, or not in yet), in the frame's order. Nothing is traced on
+    /// this thread.
+    pub fn load(&mut self, gpu: &Gpu, frame: &Frame, resources: &Resources, look: &engine::looks::Look) -> (Vec<u32>, Vec<u32>) {
         self.frame += 1;
+        if self.ahead.is_none() {
+            self.ahead = resources.ahead().cloned();
+        }
         // What the frame draws marked drawn first, so nothing it draws is let go to make room.
         for r in &frame.rooms {
-            self.room_places(r.mesh.as_str(), resources);
+            self.room_places(r.mesh.as_str());
         }
-        self.still_drawn(frame, resources);
-        // What came in since the last frame, laid into the atlas in the order it was asked for (at most a room and a
-        // still placement a frame, so no frame waits long), and the rooms waiting for room tried again (let go when not
-        // drawn lately).
-        self.lay_in_order(gpu, LOADS_A_FRAME, still::LAID_A_FRAME);
+        let keys = still::frame_keys(frame, resources);
+        self.still_drawn(&keys);
+        self.still_seen(frame, &keys, resources, look);
+        // What is in, laid into the atlas in the order it was asked for (its texels are copied by the card), and the rooms
+        // waiting for room tried again (let go when not drawn lately).
+        self.lay_in_order(gpu, still::LAID_A_FRAME);
         for (name, room) in std::mem::take(&mut self.waiting) {
             match self.rooms.get(&name) {
                 Some(RoomAt::Asked(drawn)) if self.frame - drawn <= WAITS => self.lay(gpu, &name, room),
                 Some(RoomAt::Asked(_)) => {
                     self.rooms.remove(&name);
+                    self.not_held(&name);
                 }
                 _ => {}
             }
         }
-        let rooms = frame.rooms.iter().map(|r| self.room_places(r.mesh.as_str(), resources)).collect();
-        let models = self.still_frame(frame, resources);
+        let rooms = frame.rooms.iter().map(|r| self.room_places(r.mesh.as_str())).collect();
+        let models = self.still_frame(&keys, resources);
         self.flush_texels(gpu);
+        let rooms = self.shade_pieces(gpu, frame, rooms);
         self.flush_places(gpu);
         (rooms, models)
     }
@@ -1112,7 +1147,7 @@ impl Ground {
         let until = std::time::Instant::now() + deadline;
         self.hold_still();
         loop {
-            self.lay_in_order(gpu, usize::MAX, usize::MAX);
+            self.lay_in_order(gpu, usize::MAX);
             self.still_step(resources);
             for (name, room) in std::mem::take(&mut self.waiting) {
                 self.lay(gpu, &name, room);
@@ -1130,9 +1165,10 @@ impl Ground {
         }
     }
 
-    /// Room `name`'s places' start (`u32::MAX`: none, or not in yet), marked drawn this frame; its file asked for the
-    /// first time it is drawn (and again after it was let go), read off this thread.
-    fn room_places(&mut self, name: &str, resources: &Resources) -> u32 {
+    /// Room `name`'s places' start (`u32::MAX`: none, or not in yet), marked drawn this frame; its bake asked for the
+    /// first time it is drawn (and again after it was let go): in already where it was read ahead (`ahead`), else read
+    /// off this thread.
+    fn room_places(&mut self, name: &str) -> u32 {
         let frame = self.frame;
         match self.rooms.get_mut(name) {
             Some(RoomAt::In { places, layer, .. }) => {
@@ -1147,20 +1183,11 @@ impl Ground {
             Some(RoomAt::None) => u32::MAX,
             None => {
                 self.rooms.insert(name.to_string(), RoomAt::Asked(frame));
-                let sent = self.arrived.0.clone();
-                let file = resources.records_dir().map(|d| room_file(d, name));
-                let name = name.to_string();
                 let asked = self.next_ask;
-                let reader = std::thread::Builder::new().name("ground in".into()).spawn(move || {
-                    // (Its texels made the atlas's four bytes each here, off the drawing's thread.)
-                    let room = file.and_then(|f| read_room(&f)).map(|mut r| {
-                        r.texels = r.texels.chunks_exact(2).flat_map(|t| [t[0], t[1], 0, 255]).collect();
-                        r
-                    });
-                    let _ = sent.send((asked, name, room));
-                });
-                if reader.is_ok() {
-                    self.next_ask += 1;
+                self.next_ask += 1;
+                let bake = self.ahead.as_ref().map_or(Some(None), |a| a.ask(name, asked, &self.arrived.0));
+                if let Some(bake) = bake {
+                    self.came.insert(asked, Came::Room(name.to_string(), bake));
                 }
                 u32::MAX
             }
@@ -1168,21 +1195,19 @@ impl Ground {
     }
 
     /// TEST ONLY (the headless run's `--small-between`; the window and every other run never call it): waits, up to
-    /// `deadline`, until everything asked of the threads (the rooms' files, the still placements) has come in, so the
-    /// picture that lays it never depends on how fast the threads were against the pictures' pace (small pictures go
-    /// faster than the threads). Nothing is laid here: `load` lays it at its own rate, as ever. True when all is in.
+    /// `deadline`, until everything asked of the threads (the rooms' files, those read ahead too, the still placements)
+    /// has come in, so the picture that lays it never depends on how fast the threads were against the pictures' pace
+    /// (small pictures go faster than the threads). Nothing is laid here: `load` lays it, as ever. True when all is in.
     pub fn wait_in(&mut self, deadline: std::time::Duration) -> bool {
         let until = std::time::Instant::now() + deadline;
         loop {
             while let Ok((asked, name, room)) = self.arrived.1.try_recv() {
                 self.came.insert(asked, Came::Room(name, room));
             }
-            if let Some((_, done)) = &self.still.worker {
-                while let Ok(done) = done.try_recv() {
-                    self.came.insert(done.asked, Came::Still(done));
-                }
+            while let Ok(done) = self.stills.1.try_recv() {
+                self.came.insert(done.asked, Came::Still(done));
             }
-            if self.next_lay + self.came.len() as u64 >= self.next_ask {
+            if self.next_lay + self.came.len() as u64 >= self.next_ask && self.ahead.as_ref().is_none_or(|a| a.quiet()) {
                 return true;
             }
             if std::time::Instant::now() >= until {
@@ -1194,29 +1219,25 @@ impl Ground {
 
     /// What came in off the drawing's thread laid in the order it was asked for, never as the threads hand it in (where
     /// a chart lies in the atlas changes how its places round: the picture is the same on every run whatever the
-    /// threads' timing): at most `rooms` rooms and `stills` still placements, none past the first not in yet.
-    fn lay_in_order(&mut self, gpu: &Gpu, rooms: usize, stills: usize) {
+    /// threads' timing): the rooms and at most `stills` still placements, none past the first not in yet.
+    fn lay_in_order(&mut self, gpu: &Gpu, stills: usize) {
         while let Ok((asked, name, room)) = self.arrived.1.try_recv() {
             self.came.insert(asked, Came::Room(name, room));
         }
-        if let Some((_, done)) = &self.still.worker {
-            while let Ok(done) = done.try_recv() {
-                self.came.insert(done.asked, Came::Still(done));
-            }
+        while let Ok(done) = self.stills.1.try_recv() {
+            self.came.insert(done.asked, Came::Still(done));
         }
-        let (mut rooms, mut stills) = (rooms, stills);
+        let mut stills = stills;
         while let Some(first) = self.came.first_entry() {
             if *first.key() != self.next_lay {
                 break;
             }
-            let left = match first.get() {
-                Came::Room(..) => &mut rooms,
-                Came::Still(_) => &mut stills,
-            };
-            if *left == 0 {
-                break;
+            if matches!(first.get(), Came::Still(_)) {
+                if stills == 0 {
+                    break;
+                }
+                stills -= 1;
             }
-            *left -= 1;
             self.next_lay += 1;
             match first.remove() {
                 Came::Room(name, room) => self.take_room(gpu, name, room),
@@ -1226,7 +1247,7 @@ impl Ground {
     }
 
     /// A room's file come in, laid into the atlas (none: no file, so no grounding for it).
-    fn take_room(&mut self, gpu: &Gpu, name: String, room: Option<RoomGround>) {
+    fn take_room(&mut self, gpu: &Gpu, name: String, room: Option<Bake>) {
         match room {
             Some(room) => self.lay(gpu, &name, room),
             None => {
@@ -1238,37 +1259,22 @@ impl Ground {
     /// Room `name`'s bake laid into the atlas (its picture placed whole, its corners' places in a run of their own),
     /// while it is asked for; waiting while the atlas has no room (every layer drawn from now); the still models'
     /// room faces on it laid again.
-    fn lay(&mut self, gpu: &Gpu, name: &str, room: RoomGround) {
+    fn lay(&mut self, gpu: &Gpu, name: &str, room: Bake) {
         if !matches!(self.rooms.get(name), Some(RoomAt::Asked(_))) {
-            return;
-        }
-        if room.width == 0 || room.height == 0 || room.width > SIDE || room.height > SIDE {
-            self.rooms.insert(name.to_string(), RoomAt::None);
             return;
         }
         let Some([x, y, layer]) = self.place_chart(gpu, room.width, room.height, Owner::Room(name.to_string())) else {
             self.waiting.push((name.to_string(), room));
             return;
         };
-        // (Its texels made the atlas's four bytes each off this thread, when it was read: `read_room`.)
-        self.write_texels(gpu, [x, y, layer], [room.width, room.height], &room.texels);
         let s = SIDE as f32;
         let places: Vec<[f32; 4]> = room.places.iter().map(|p| [(x as f32 + p[0]) / s, (y as f32 + p[1]) / s, layer as f32, 0.0]).collect();
         let count = places.len() as u32;
         let at = self.blocks.take(count);
         self.put_places(gpu, at, &places);
+        self.texels_later([x, y, layer], [room.width, room.height], Texels::Ready(room.texels, 0, room.row));
         self.rooms.insert(name.to_string(), RoomAt::In { places: at, count, layer });
         self.room_laid(name);
-    }
-
-    /// Texels `texels` (four bytes each) written into the atlas at `at` (x, y, layer), `size` texels.
-    fn write_texels(&self, gpu: &Gpu, at: [u32; 3], size: [u32; 2], texels: &[u8]) {
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: 0, origin: wgpu::Origin3d { x: at[0], y: at[1], z: at[2] }, aspect: wgpu::TextureAspect::All },
-            texels,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size[0] * 4), rows_per_image: Some(size[1]) },
-            wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
-        );
     }
 
     /// (The disc's conversion: app/src/grounding.rs.) A room's grounding traced once, the room at `world` against its

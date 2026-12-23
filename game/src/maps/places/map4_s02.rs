@@ -146,7 +146,9 @@ pub fn update_world_objects(w: &mut World, s: &mut Services<'_>) {
         *angle = if i < 7 { angle.wrapping_sub(turn as u16) } else { angle.wrapping_add(turn as u16) };
         rotation[0] = *angle as i16;
         if objects::drawn_from(w, place, in_cell) {
-            map::add_object(w, fan, place, rotation);
+            // (Each fan by its own number: as he crosses a cell others are drawn, and by their order among the drawn the
+            // picture between two steps slid each fan to the next one's place.)
+            map::add_one_of(w, fan, i, place, rotation);
         }
         balance = balance.wrapping_add(requests::stereo_balance(w, place));
         place[2] = place[2].wrapping_sub(q12(5.0));
@@ -214,6 +216,22 @@ mod tests {
             let state = st(&mut w);
             assert_eq!(state.fan_angles[0], state.fan_angles[10].wrapping_neg());
             assert_ne!(state.fan_angles[0], 0);
+        });
+    }
+
+    /// Each fan is handed over by its own number, whichever of the others are drawn: outdoors they come into reach one by
+    /// one, and by their order among the drawn each would take the next one's place in the picture's blend.
+    #[test]
+    fn each_fan_keeps_its_number() {
+        with_services(Path::new("/nonexistent"), |s| {
+            let mut w = street_world();
+            init_world_objects(&mut w, s);
+            map::take_all_as_found(&mut w);
+            w.harry.position = [q12(60.0), 0, q12(20.0)];
+            update_world_objects(&mut w, s);
+            let fan = st(&mut w).fan_model;
+            let numbers: Vec<_> = w.map.objects.frame.iter().filter(|o| o.model == fan).map(|o| o.which.number).collect();
+            assert_eq!(numbers, (0..16).map(Some).collect::<Vec<Option<u16>>>());
         });
     }
 }

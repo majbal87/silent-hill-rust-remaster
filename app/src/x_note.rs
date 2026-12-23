@@ -17,7 +17,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
 
 use engine::controller::{Buttons, PadFrame};
 use engine::named::{Named, Visitor};
@@ -176,32 +175,13 @@ impl XNote {
 
 // ------------------------------------------------------------------------------------------------- the drawing
 
-/// The owner's note file: SH Studio's X Note page's save (SH_NOTE_FILE: another file, for tests); with no SH Studio's,
-/// the app's own copy (inside.rs). Only read.
-fn note_file() -> PathBuf {
-    match std::env::var_os("SH_NOTE_FILE") {
-        Some(p) => PathBuf::from(p),
-        None => {
-            let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
-            crate::inside::or_carried(home.join("Library/Application Support/SH Studio").join("note.txt"), "note.txt")
-        }
-    }
-}
-
-/// How often the note file is checked for a new save.
-const LOOK_EVERY: Duration = Duration::from_secs(1);
-
-/// The note made for the window: its art (read once from the converted pictures), its layout (the note file, looked at
-/// once a second, a new save taken), its drawer, and the picture last made.
+/// The prompt uses the layout shipped with this version. Its art comes from the player's disc.
 pub struct NoteDraw {
     data: PathBuf,
     /// The converted picture of the game's button icons (its file 1920).
     buttons_record: String,
     art: Option<Option<Art>>,
-    file: PathBuf,
     layout: Layout,
-    seen: Option<Option<(SystemTime, u64)>>,
-    looked: Option<Instant>,
     drawer: Drawer,
     made: Option<((Note, usize, usize, Layout), Option<gpu::Overlay>)>,
 }
@@ -236,43 +216,21 @@ fn read_art(data: &Path, record: &str) -> Option<Art> {
 
 impl NoteDraw {
     pub fn new(data: &Path, buttons_record: String) -> NoteDraw {
+        let layout = crate::inside::text("note.txt").as_deref().map(Layout::parse).unwrap_or(Layout::TODAY);
+        eprintln!("[note] size {:.2}x, across {:.1}%, down {:.1}%", layout.factor(), layout.x * 100.0, layout.y * 100.0);
         NoteDraw {
             data: data.to_path_buf(),
             buttons_record,
             art: None,
-            file: note_file(),
-            layout: Layout::TODAY,
-            seen: None,
-            looked: None,
+            layout,
             drawer: Drawer::default(),
             made: None,
         }
     }
 
-    /// The note file followed: read at once, then looked at once a second; a new save is taken. Gone or unreadable:
-    /// today's note. Only read, never written.
-    fn follow(&mut self) {
-        if self.looked.is_some_and(|t| t.elapsed() < LOOK_EVERY) {
-            return;
-        }
-        self.looked = Some(Instant::now());
-        let stamp = std::fs::metadata(&self.file).ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()));
-        if self.seen == Some(stamp) {
-            return;
-        }
-        self.seen = Some(stamp);
-        self.layout = match stamp.map(|_| std::fs::read_to_string(&self.file)) {
-            Some(Ok(text)) => Layout::parse(&text),
-            _ => Layout::TODAY,
-        };
-        let l = self.layout;
-        eprintln!("[note] {}: size {:.2}x, across {:.1}%, down {:.1}%", self.file.display(), l.factor(), l.x * 100.0, l.y * 100.0);
-    }
-
     /// The picture over the window's `ww` x `wh` pixels for `note` (none: no note, no art, or no room for it).
     pub fn overlay(&mut self, note: Option<Note>, ww: u32, wh: u32) -> Option<gpu::Overlay> {
         let note = note?;
-        self.follow();
         let (ww, wh) = (ww as usize, wh as usize);
         let key = (note, ww, wh, self.layout);
         if let Some((k, o)) = &self.made {

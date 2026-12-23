@@ -212,6 +212,15 @@ impl Loads {
         self.ask::<T>(name, None)
     }
 
+    /// Record `name` (`<kind>/<name>`) read for the drawing alone and waited for at the next `settle` as a load's own
+    /// record is (`Drawing::ask`: what the drawing draws of it), with no load of the game's: nothing numbered, nothing
+    /// to take (a file the game reads for what only the drawing holds in ours). Nothing without a drawing.
+    pub fn ask_drawing(&mut self, name: &str) {
+        if let Some(drawing) = &self.drawing {
+            drawing.ask(name);
+        }
+    }
+
     /// Asks for record `name` (`<kind>/<name>`) of the records' kind kept in folder `from` in place of the records' own
     /// (a set of its own beside them: Sound: Original's), as `request`: made as a `T` by a loader thread, numbered
     /// with the game's loads and done at the next `settle`. Nothing of it is drawn, so the drawing is not told.

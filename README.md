@@ -7,25 +7,27 @@ game runs natively, and its 3D is drawn by a new engine written for this app.
 
 ## Download and play
 
-### [Download the app: Silent Hill Rust Remaster 1.5 (.dmg)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5/Silent-Hill-Rust-Remaster-1.5.dmg)
+### [Download the app: Silent Hill Rust Remaster 1.5.1 (.dmg)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1.dmg)
 
 If you only want to play, this download is all you need; you don't need the source code. The app is built by GitHub
 Actions from the source in this repository, and GitHub signs a record of that build, so anyone can check where a
 download came from ([how to check](#sharing-it)).
 
-You can also go to the [Version 1.5 release page](https://github.com/majbal87/silent-hill-rust-remaster/releases/tag/v1.5), which has the app and the two guides in one place.
+1.5.1 is 1.5 with fixes; the [Version 1.5.1 release page](https://github.com/majbal87/silent-hill-rust-remaster/releases/tag/v1.5.1) lists them. If you have 1.5, just
+replace the app: your saves and settings stay, and it asks you for nothing. The release page says what happens from
+another version.
 
 1. Download the app above, open the download and drag Silent Hill Rust Remaster onto Applications.
 2. Open the app. The first time, the Mac will stop it from opening.
-   [Guide 1: how to install and play](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5/1-How-to-install-and-play.html) shows what to do.
+   The guide inside the download, How to install and play, shows what to do.
 3. Point it at your own copy of the game. You only do this once: it builds everything it needs from that, and then
    you play.
 
 You'll need a Mac with Apple Silicon and macOS 14 or later, plus your own copy of the game: the US release,
 SLUS-00707, version 1.1, as a Redump image (the `.bin` and the `.cue`). The game isn't included in the app.
 
-[Guide 2: what is new in the Remaster](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5/2-What-is-new-in-the-Remaster.html) goes through every addition, with pictures. Both
-guides are web pages, so download them and open them in your browser. From 1.4 on, every version's download stays on
+The download also holds a second guide, What is new in the Remaster, which goes through every addition, with pictures.
+Both guides are web pages: open them in your browser. From 1.4 on, every version's download stays on
 the [Releases page](https://github.com/majbal87/silent-hill-rust-remaster/releases).
 
 ## Watch it
@@ -50,13 +52,13 @@ to 240).
 - HDR that adjusts to your Mac's screen by itself.
 - The flashlight is lit per pixel, in two ways to choose from (Soft edges and Real lamp), and there are baked contact
   shadows where things meet the floor and the walls.
-- Full colour without banding, with a fine grain of the original dither kept on top (Jitter in the settings).
+- Full colour without banding, with a fine grain of the original dither kept on top (Neo Dither in the settings).
 - Effects like fire, flares, lightning and smoke are still dithered the original way, only finer (Original Fine in
   the settings). In plain full colour they didn't look right, and the dither gives them more depth and texture.
 - The paper maps are redrawn so you can read the street and room names.
 - PlayStation 5 controller support: haptic feedback in the grips, trigger resistance on the guns, and sounds from the
   controller's own speaker (when it's connected with its cable).
-- Instant loading, and about twenty of the original game's bugs fixed.
+- Instant loading, and more than twenty of the original game's bugs fixed.
 - Almost everything added to the look, and everything on the controller, can be switched off in the menus. Look:
   Original draws the 3D the PlayStation's way. HDR, Black Level and Clear Maps have their own rows. It gets close, but
   it isn't pixel for pixel the PS1.
@@ -100,14 +102,15 @@ From 1.5 on, GitHub Actions builds the app from the tagged source, and each rele
 record of the build that made them. With the GitHub CLI you can check a download, for example:
 
 ```sh
-gh attestation verify Silent-Hill-Rust-Remaster-1.5.dmg -R majbal87/silent-hill-rust-remaster
+gh attestation verify Silent-Hill-Rust-Remaster-1.5.1.dmg -R majbal87/silent-hill-rust-remaster
 ```
 
 # The source
 
-Everything from here down is for anyone who wants to read the code, build it or change it. The tag `v1.5` is the
-exact source the Version 1.5 app was built from: GitHub Actions built it from that tag
-(`.github/workflows/release.yml`), and the run's log on the Actions page shows every step. The tag `v1.4` is the
+Everything from here down is for anyone who wants to read the code, build it or change it. The tag `v1.5.1` is the
+exact source the Version 1.5.1 app was built from: GitHub Actions built it from that tag
+(`.github/workflows/release.yml`), and the run's log on the Actions page shows every step. The tag `v1.5` is the same
+for Version 1.5. The tag `v1.4` is the
 source of Version 1.4; the notices at the top of the files and `COPYRIGHT.md` were added after it, with no code
 changed.
 
@@ -123,7 +126,7 @@ top of it meant:
 
 - translating the game's rules into Rust (about 180,000 lines, including their tests and notes), and keeping them
   faithful on purpose so enemies, puzzles and cutscenes behave the way they do on the console;
-- replacing everything under them with a new engine (about 50,000 lines): drawing on Metal, the sound, the window, the
+- replacing everything under them with a new engine (about 55,000 lines): drawing on Metal, the sound, the window, the
   clock and the controller;
 - a disc reader (about 19,000 lines) that turns the player's own disc into the app's files: models, animations,
   pictures, sounds, voices, music and movies;
@@ -151,7 +154,7 @@ were tuned scene by scene, and every addition was checked against the original s
 | `engine/sound-exact/` | The sound, Original: the PlayStation's own sound rules, written again natively, in whole numbers at 44,100 a second. |
 | `engine/platform/` | The loop, the window, the screen's clock and the controllers. |
 | `convert/` | The disc reader: reads the player's own disc image once into the app's files. |
-| `app/` | The Mac app: the first open, the window, and `app/inside/`, what the app carries (its start settings, the redrawn paper maps, the flashlight and the radio Harry wears). |
+| `app/` | The Mac app: the first open, the window, and `app/inside/`, what the app carries (its start settings, the controller's feel, and where the flashlight and the radio sit on Harry). `app/maps/` holds what is ours on the paper maps: the lettering, signs and arrows. |
 | `vendor/wgpu-hal-25.0.2/` | wgpu-hal 25.0.2 as published, with three changes, listed in `vendor/wgpu-hal-25.0.2.md`. |
 | `tools/` | The scripts that make the app from a build. |
 
@@ -184,15 +187,18 @@ tree. One is the drawing programs, compiled ahead of time (`tools/pack-programs/
 Metal toolchain and a game the app has already prepared from your disc). The other is the grounding, baked from that
 prepared game. The app works the same without them; its first start and its preparation just take longer. The top of
 `tools/pack-app.sh` says how to supply them. The release build on GitHub can make neither (both need a prepared disc
-and the Mac's graphics card, and a runner has neither), so it takes the two from Version 1.4's released image, byte for
-byte, each file checked against its sha256 (`tools/release/fetch-carried.sh`, `tools/release/carried.sha256`), and
-its log says so. Version 1.5 carries the same two as 1.4.
+and the Mac's graphics card, and a runner has neither), so it takes the two from an image of the same version made on a
+Mac, each file checked against its sha256 (`tools/release/fetch-carried.sh`, `tools/release/carried.sha256`), and its
+log says so. Versions 1.4 and 1.5 carry the same two; 1.5.1 has its own drawing programs and the same grounding.
 
 ## Versions
 
 From 1.4 on, every version gets a Release with its `.dmg`, and a tag on the source it was built from. Versions 1.0 to
 1.3 weren't published here.
 
+- **1.5.1** (Dec 23, 2026): 1.5 with fixes: things that were hidden by the wall or floor they lie on can be seen again, the big
+  fights are lighter on the processor, and five more bugs of the original are fixed. Jitter is now called Neo Dither. The
+  paper maps and Harry's flashlight and radio are made on your Mac from your own disc.
 - **1.5** (Dec 13, 2026): Widescreen, with the room carried on where a set used to end at the side; things drawn from
   twice as far, so nothing pops in near you; a Sound row: Clear, as the game starts, or Original, new, the
   PlayStation's own sound made natively; the Options list laid out like the Graphics page; the paper map zoomed in
@@ -220,6 +226,6 @@ The libraries the app is built from keep their own licences; the app carries eve
 (`tools/licences/`, `app/macos/licences/`). `vendor/wgpu-hal-25.0.2/` is under its own (MIT or Apache 2.0).
 
 Silent Hill is a trademark of Konami Digital Entertainment. This project is not made, supported or endorsed by Konami.
-The game is Konami's. This tree holds none of the disc's files (pictures, models, sounds, movies) except: the paper maps in `app/inside/`, redrawn from the
-game's own so their names can be read; the flashlight and the radio from the game's item screen, also there; and the
-app's icon, made from the game's title picture.
+The game is Konami's. This tree holds none of the disc's files (pictures, models, sounds, movies). The app's icon is
+made from the game's title picture, and the guides in `tools/image/pages/` show pictures of the game. The clearer paper
+maps, and the flashlight and radio on Harry, are made on your Mac from your own disc.

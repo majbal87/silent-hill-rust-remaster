@@ -97,10 +97,9 @@ const SPEAKER_ENTRY: i32 = 6;
 const AUTO_LOAD_ENTRY: i32 = 7;
 /// The game's Sound row (stereo or mono, its own list's seventh) is out (the owner, Dec 4: "the sound should be just
 /// normal, like how we play it"). In its place under Auto Load, with the game's own label, the Remaster's Sound row
-/// (the owner, Dec 12: "options ... original sound, or ... the clear filter sounds"): Original, the default (the
-/// console's way of reading voices and streams between their samples; the World's `sound_original`, kept in the
-/// settings file: settings.rs, a file with no `sound` line included), or Clear (ours, Version 1.5's sound) with
-/// `sound=clear`. Without Original's data set the row stands at Clear. Which of the game's own entries a row shows:
+/// (the owner, Dec 12: "options ... original sound, or ... the clear filter sounds"): Clear, the default since Dec 13 (his
+/// word; ours, a file with no `sound` line), or Original (the console's way of reading voices and streams between their
+/// samples; the World's `sound_original`, kept in the settings file as `sound=original`: settings.rs). Without Original's data set the row stands at Clear. Which of the game's own entries a row shows:
 /// `game_row`.
 const SOUND_ENTRY: i32 = 8;
 const MUSIC_VOLUME_ENTRY: i32 = 9;
@@ -2865,7 +2864,7 @@ mod tests {
     // ---- Show the game (show_game.rs) ----
 
     /// A world in play's last step, kept as play keeps it (its scene with a blur and a question to its picture, its 2D
-    /// draws with the grey at Level 3, the place's grey whole), then in the Options from play; Select free (the test
+    /// draws with the grey at Level 3 and the screen still fading in, the place's grey whole), then in the Options from play; Select free (the test
     /// layouts give it to the options button: here none), the game's font's widths.
     fn world_from_play(services: &mut Services<'_>) -> World {
         let mut w = world(services);
@@ -2885,6 +2884,7 @@ mod tests {
         services.canvas.begin();
         crate::map::lay_grey(28, services.canvas);
         services.canvas.add(Draw { layer: 3, blend: Blend::Add, dither: false, kind: DrawKind(151), shape: Shape::Fill { rect: Rect { x: 1, y: 2, width: 3, height: 4 }, rgb: grey(9) } });
+        services.canvas.add(Draw { layer: 5, blend: Blend::Subtract, dither: false, kind: fade::kinds::FADE, shape: Shape::Fill { rect: Rect { x: -320, y: -240, width: 640, height: 480 }, rgb: grey(250) } });
         show_game::after_pass(&mut w, services);
         services.scene.clear();
         w.states.game_state = GameState::Options;
@@ -3074,6 +3074,7 @@ mod tests {
             assert_eq!((scene.blur, scene.sight), (None, None), "nothing of an older picture, no question");
             assert_eq!(scene.environment.brightness, 28.0 / 255.0);
             assert_eq!(draws_of(services, DrawKind(151)).len(), 1, "play's 2D");
+            assert!(draws_of(services, fade::kinds::FADE).is_empty(), "not the black the picture was still coming out of");
             let greys = draws_of(services, crate::map::GREY);
             assert!(matches!(greys[..], [Draw { shape: Shape::Shaded { rgb, .. }, .. }] if rgb[0] == grey(28)), "the grey once, at Level 3");
             for kind in [BACKGROUND, BULLET, HIGHLIGHT, BAND, fade::kinds::PICTURE] {
@@ -3130,6 +3131,90 @@ mod tests {
             w.states.previous = GameState::MainMenu;
             assert_eq!(press(&mut w, services, Buttons::SELECT), None);
             assert!(!show_game::shown(&w));
+        });
+    }
+
+    /// A pause in the first moments after a door, before play has had a step there: the game shown is the place Harry is
+    /// in (the pause's own step, less its text), never the one before the door. Where play has had its step, the pause's
+    /// own steps leave it as it is.
+    #[test]
+    fn the_game_shown_after_a_door_is_the_place_harry_is_in() {
+        use crate::PlayState::{EventCall, Gameplay, LoadAreaNext, Paused};
+        services_and(|services| {
+            // A step of the game in `place`, its play state as it ends, the pause's words on it.
+            let step = |w: &mut World, services: &mut Services<'_>, place: &str, state: crate::PlayState| {
+                services.scene.clear();
+                services.canvas.begin();
+                services.scene.camera.screen = [320.0, 224.0];
+                services.scene.screen_effects = true;
+                services.scene.place = place.into();
+                let mark = |kind| Draw { layer: 3, blend: Blend::Add, dither: false, kind, shape: Shape::Fill { rect: Rect { x: 1, y: 2, width: 3, height: 4 }, rgb: grey(9) } };
+                services.canvas.add(mark(DrawKind(151)));
+                if state == Paused {
+                    [fade::kinds::TEXT, HIGHLIGHT, BULLET].into_iter().for_each(|kind| services.canvas.add(mark(kind)));
+                }
+                (w.states.game_state, w.states.play_state) = (GameState::InGame, state);
+                show_game::after_pass(w, services);
+            };
+            let shown_place = |w: &mut World, services: &mut Services<'_>| {
+                services.scene.clear();
+                (w.states.game_state, w.states.previous, w.states.steps) = (GameState::Options, GameState::InGame, [0; 3]);
+                until(w, services, at_main);
+                press(w, services, Buttons::SELECT);
+                assert!(show_game::shown(w));
+                assert_eq!(draws_of(services, DrawKind(151)).len(), 1, "the step's own 2D");
+                // (The page's own rows are taken off: a highlight or a bullet here would be the pause's.)
+                assert!(draws_of(services, HIGHLIGHT).is_empty() && draws_of(services, BULLET).is_empty(), "without the pause's rows");
+                let place = services.scene.place.clone();
+                press(w, services, Buttons::SELECT);
+                place
+            };
+            let mut w = world_from_play(services);
+            for left_by in [LoadAreaNext, EventCall] {
+                step(&mut w, services, "before", Gameplay);
+                step(&mut w, services, "before", left_by);
+                step(&mut w, services, "after", Paused);
+                step(&mut w, services, "after", Paused);
+                assert_eq!(shown_place(&mut w, services), "after", "{left_by:?}");
+            }
+            step(&mut w, services, "play", Gameplay);
+            step(&mut w, services, "the pause's step", Paused);
+            assert_eq!(shown_place(&mut w, services), "play", "play's own last step");
+        });
+    }
+
+    /// Widescreen switched while the game is shown: what play's last step had for a wide picture's sides is there at once
+    /// with it on, as play has it, and gone with it off; and the step play itself draws with Widescreen off has none of it.
+    #[test]
+    fn the_game_shown_has_its_sides_as_soon_as_widescreen_is_on() {
+        use engine::picture::Widescreen;
+        use engine::scene::{Id, MeshName, Room, Transform};
+        services_and(|services| {
+            let mut w = world_from_play(services);
+            (w.screen_size, w.screen_lines) = ([1920, 1080], 1080);
+            let room = |id: u64| Room { id: Id(id), mesh: MeshName::new("meshes/THRFB07"), world: Transform::IDENTITY, groups: vec![0] };
+            services.scene.camera.screen = [320.0, 224.0];
+            services.scene.screen_effects = true;
+            services.scene.hand_room(room(1));
+            services.scene.hand_room_beside(room(2));
+            (w.states.game_state, w.states.play_state) = (GameState::InGame, crate::PlayState::Gameplay);
+            show_game::after_pass(&mut w, services);
+            let rooms = |services: &Services<'_>| (services.scene.rooms.iter().map(|r| r.id.0).collect::<Vec<_>>(), services.scene.beside.len());
+            assert_eq!(rooms(services), (vec![1], 0), "play with Widescreen off: nothing for the sides");
+            services.scene.clear();
+            w.states.game_state = GameState::Options;
+            until(&mut w, services, at_main);
+            press(&mut w, services, Buttons::SELECT);
+            assert_eq!(rooms(services), (vec![1], 0), "shown with it off");
+            for (widescreen, shown) in [(Widescreen::On, vec![1, 2]), (Widescreen::ZoomMovies, vec![1, 2]), (Widescreen::Off, vec![1])] {
+                w.picture.widescreen = widescreen;
+                frame(&mut w, services, Buttons::NONE);
+                assert_eq!(rooms(services), (shown.clone(), shown.len() - 1), "{widescreen:?} while shown");
+            }
+            // (A window no wider than the game's screen has no sides, whatever the row says.)
+            (w.picture.widescreen, w.screen_size) = (Widescreen::On, [896, 672]);
+            frame(&mut w, services, Buttons::NONE);
+            assert_eq!(rooms(services), (vec![1], 0));
         });
     }
 

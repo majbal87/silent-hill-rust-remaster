@@ -111,6 +111,22 @@ pub(crate) fn picture_name(models: &Models, prim: &Primitive, index: &Pictures3d
     material_picture(models.materials.get(prim.material? as usize)?, index, palette)
 }
 
+/// Colour row `layer` of `picture` as the picture of a thing laid in a place, texel for texel, each solid texel with the
+/// see-through mark: every picture we make for a thing of a place goes through here. A room or a place's thing takes the
+/// fog's colour only where its texels have that mark (Version 1's gfx/mesh.rs `draw_fogged_quad`: a texel without it
+/// covers the fog's colour and only fades to black), and the disc's have it; a character takes the fog the other way,
+/// where its texels have none, so a picture made from a character's lies black in the haze.
+pub(crate) fn row_of_a_place(picture: &engine::assets::Picture, layer: u32) -> engine::assets::Picture {
+    use engine::draw2d::Texel;
+    let row = (picture.width * picture.height * 4) as usize;
+    let mut texels = picture.texels.get(layer as usize * row..).unwrap_or(&[]).to_vec();
+    texels.resize(row, 0);
+    for alpha in texels.iter_mut().skip(3).step_by(4).filter(|a| **a == Texel::SOLID) {
+        *alpha = Texel::SEE_THROUGH;
+    }
+    engine::assets::Picture { width: picture.width, height: picture.height, layers: 1, texels }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

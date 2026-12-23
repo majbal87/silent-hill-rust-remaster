@@ -1380,12 +1380,12 @@ fn update_effects(w: &mut World, who: usize) {
             st.strand_shade = (st.strand_shade as i32 - delta_time / 68).max(0) as u8;
         }
         let shade = w.chars.list[who].split().strand_shade as i32;
-        for [a, b, row] in STRANDS {
+        for (which, [a, b, row]) in STRANDS.into_iter().enumerate() {
             let ends = [a, b].map(|spot| {
                 let (at, bone) = BODY_SPOTS[spot];
                 bone_point(w, who, bone, at).map(|v| v >> 4)
             });
-            slime::strand(w, row as i32, shade, ends[0], ends[1]);
+            slime::strand(w, which, row as i32, shade, ends);
         }
     }
 }

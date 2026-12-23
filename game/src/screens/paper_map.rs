@@ -27,13 +27,16 @@
 //! drawn: a black line at the screen's right edge); it is drawn whole.
 //!
 //! **Widescreen (the owner, Dec 12: "When it's in full screen, it is in 4:3, but when I zoom, it smoothly fills the full
-//! screen"; "smoothly widens with the same speed when we zoom in and zoom out"):** on a picture wider than the 4:3 the
-//! map on its screen is drawn at its zoom across the whole picture and ends where its own picture ends
-//! (`draw_map_across`), and it is drawn at the view's scroll held the least it must for the map and the picture to lie
-//! one within the other (`held_scroll`): narrower than the picture, the map lies whole in it; wider, it fills it, never
-//! a strip past the map's edge. So the whole map is the 4:3 as ever, and it widens with the zoom itself, step for step,
-//! in and out alike. Its marks and Harry's arrow are drawn at the same scroll. Drawing only: the view, the zoom and their
-//! limits are the game's; Widescreen Off draws as ever.
+//! screen"; "smoothly widens with the same speed when we zoom in and zoom out"; Dec 19, of the places' scripts: "The
+//! zooming in into the map doesn't fill the screen"):** on a picture wider than the 4:3 every paper map drawn, the
+//! screen's and the places' scripts' alike, is drawn at its zoom across the whole picture and ends where its own picture
+//! ends (`draw_map`), and it is drawn at the scroll it is given held the least it must for the map and the picture to
+//! lie one within the other (`held_scroll`): narrower than the picture, the map lies whole in it; wider, it fills it,
+//! never a strip past the map's edge. So the whole map is the 4:3 as ever, and it widens with the zoom itself, step for
+//! step, in and out alike. Its marks and Harry's arrow are drawn at the same scroll (`draw_markings`, `draw_harry`
+//! hold it the same way), and the places' scripts' closing frames are laid across with the map's drawn width
+//! (`draw_closing_frames`). Drawing only: the view, the scripts' scrolls, the zoom and their limits are the game's;
+//! Widescreen Off draws as ever.
 //!
 //! Draws: the game links its draws into the screen's numbered lists (the map at 4, the markings at 3, Harry's arrow and
 //! the floor arrows at 2, the closing frames at 0), each drawn last-linked first, from the far list to list 0. `Links`
@@ -301,12 +304,12 @@ pub fn update(w: &mut World, s: &mut Services<'_>) {
         }
         READ => read_floor(w, s),
         CLOSE => {
-            let (scale, half) = (scale(w), drawn_half(w));
-            let (scroll_x, scroll_y) = (held_scroll(scroll(w, w.paper_map.view_x), scale, half), scroll(w, w.paper_map.view_y));
+            let scale = scale(w);
+            let (scroll_x, scroll_y) = (scroll(w, w.paper_map.view_x), scroll(w, w.paper_map.view_y));
             let map = w.paper_map.map as i32;
             draw_harry(w, &mut links, map, scroll_x, scroll_y, scale);
             draw_markings(w, &mut links, SET_MARKS, map, 0, 0, scroll_x, scroll_y, scale);
-            draw_map_across(w, &mut links, scroll_x, scroll_y, scale, half);
+            draw_map(w, &mut links, scroll_x, scroll_y, scale);
             if fade::faded_out(w) {
                 let previous = w.states.previous;
                 if previous == GameState::InGame || previous == GameState::LoadMapScreen {
@@ -378,15 +381,14 @@ fn read_floor(w: &mut World, s: &mut Services<'_>) {
 fn show(w: &mut World, s: &mut Services<'_>, links: &mut Links) {
     let p = &w.paper_map;
     let (scroll_x, scroll_y) = if p.view_x < 0 { (0, 0) } else { (scroll(w, p.view_x), scroll(w, p.view_y)) };
-    let (scale, half) = (scale(w), drawn_half(w));
-    let scroll_x = held_scroll(scroll_x, scale, half);
+    let scale = scale(w);
     let map = w.paper_map.map as i32;
     let harry = draw_harry(w, links, map, scroll_x, scroll_y, scale);
     draw_markings(w, links, SET_MARKS, map, 0, 0, scroll_x, scroll_y, scale);
     if fade::fade_idle(w) && !w.paper_map.zoomed_in && w.paper_map.zoom as i32 == ONE {
         draw_floor_arrows(w, links, map);
     }
-    draw_map_across(w, links, scroll_x, scroll_y, scale, half);
+    draw_map(w, links, scroll_x, scroll_y, scale);
 
     let (pressed, _) = buttons(w);
     let controls = w.options.controls;
@@ -723,8 +725,9 @@ pub fn harry_on_map(w: &World, map: i32) -> Option<(i16, i16, i16)> {
 }
 
 /// Draws Harry's arrow on paper map `map` (if it is his part of the town's) at the scroll and scale: a triangle
-/// shaded from blue at its tip to green, outlined in dark grey. Returns his place on the map, x in the low half and y
-/// in the high half (0 where it doesn't place him); nothing drawn with L1 or R1 held.
+/// shaded from blue at its tip to green, outlined in dark grey (at the scroll held as the map's: `draw_map`). Returns
+/// his place on the map, x in the low half and y in the high half (0 where it doesn't place him); nothing drawn with L1
+/// or R1 held.
 pub fn draw_harry(w: &World, links: &mut Links, map: i32, scroll_x: u16, scroll_y: u16, scale: u16) -> i32 {
     if w.save.paper_map as i32 != map {
         return 0;
@@ -737,6 +740,7 @@ pub fn draw_harry(w: &World, links: &mut Links, map: i32, scroll_x: u16, scroll_
     if held.any(Buttons::L1 | Buttons::R1) {
         return place;
     }
+    let scroll_x = held_scroll(scroll_x, scale, drawn_half(w));
     let scale = scale as i32;
     let on_screen = |v: i16, scroll: u16, size: i32| {
         let from = (v as i32).wrapping_sub((scroll as i32).wrapping_sub(size / 2));
@@ -792,9 +796,9 @@ pub fn draw_floor_arrows(w: &World, links: &mut Links, map: i32) -> bool {
 
 // ---- The markings ----
 
-/// Draws paper map `map`'s markings at the scroll and scale, taken off the map (the marks' blend): every mark whose
-/// story flag is set (`SET_MARKS`), or the mark of flag `flag` at brightness `shade` (`ONE_MARK`, the places' scripts
-/// drawing one as it is made). False for a map without markings.
+/// Draws paper map `map`'s markings at the scroll (held as the map's: `draw_map`) and scale, taken off the map (the
+/// marks' blend): every mark whose story flag is set (`SET_MARKS`), or the mark of flag `flag` at brightness `shade`
+/// (`ONE_MARK`, the places' scripts drawing one as it is made). False for a map without markings.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_markings(
     w: &World,
@@ -817,6 +821,7 @@ pub fn draw_markings(
         return false;
     }
     let tex = markings_texture(w, map);
+    let scroll_x = held_scroll(scroll_x, scale, drawn_half(w));
     let first = set.first_flag as i32;
     let (mut i, end, shade) = if mode == ONE_MARK {
         let i = flag.wrapping_sub(first) >> 1;
@@ -864,14 +869,17 @@ pub fn draw_markings(
 // ---- The map ----
 
 /// Draws the map at the scroll and scale: the part of the paper map's picture that shows, from the screen's left and
-/// top edges; the music is paused meanwhile (the rule half, whether or not the picture is in).
+/// top edges; the music is paused meanwhile (the rule half, whether or not the picture is in). On a picture wider than
+/// the game's screen (Widescreen) the map is drawn across the whole picture (`drawn_half`) at the scroll held
+/// (`held_scroll`): every paper map drawn, the screen's and the places' scripts', the same way.
 pub fn draw_map(w: &mut World, links: &mut Links, scroll_x: u16, scroll_y: u16, scale: u16) {
-    draw_map_across(w, links, scroll_x, scroll_y, scale, SCREEN_HALF);
+    let half = drawn_half(w);
+    draw_map_across(w, links, held_scroll(scroll_x, scale, half), scroll_y, scale, half);
 }
 
-/// `draw_map` on a picture `half` of the screen's units each side of its middle (`drawn_half`): past the game's
-/// 160, the map's picture drawn on past the screen's edges at the same zoom, up to the picture's edges or its own
-/// (`map_span`).
+/// The map on a picture `half` of the screen's units each side of its middle (`drawn_half`), at a scroll already
+/// held: past the game's 160, the map's picture drawn on past the screen's edges at the same zoom, up to the picture's
+/// edges or its own (`map_span`).
 fn draw_map_across(w: &mut World, links: &mut Links, scroll_x: u16, scroll_y: u16, scale: u16, half: i32) {
     w.sound.requests.music_flags |= crate::play::MUSIC_PAUSE;
     let Some(tex) = map_texture(w) else { return };
@@ -947,6 +955,12 @@ fn held_scroll(scroll_x: u16, scale: u16, half: i32) -> u16 {
     i64::from(scroll_x).clamp(low.min(high), low.max(high)) as u16
 }
 
+/// The game's screen's `x` (its 320 units from -160) laid over a map drawn from `left` to `right` (the closing
+/// frames over a map drawn wider than the screen: `draw_closing_frames`).
+fn stretched(x: i32, left: i32, right: i32) -> i32 {
+    left + (x + SCREEN_HALF) * (right - left) / (2 * SCREEN_HALF)
+}
+
 /// Draws the paper map's picture whole as a still picture over the screen at brightness `level` (128 its own): its
 /// 480 rows centred on a 448-line screen, or squeezed to 240 on a 224-line one (the paper map picked up). The music is
 /// paused meanwhile, whether or not the picture is in: the world stands still under it (display.rs:336).
@@ -973,7 +987,9 @@ pub fn draw_still(w: &mut World, canvas: &mut Canvas, level: u8) {
 
 /// Draws five frames closing in from a rectangle (`start_*`) on another (`end_*`) as `progress` goes from 0 to 1
 /// (Q12; each frame a tenth behind the one before, their blue fading), or opening back out from it at `-progress`:
-/// each frame two lines thick (corners x0, y0 to x1, y1).
+/// each frame two lines thick (corners x0, y0 to x1, y1). Over a map drawn wider than the game's screen (Widescreen,
+/// the map linked before them in `links`) they are laid across with the map's drawn width (`stretched`: the lead's
+/// ruling, Dec 19, the frames following the map they mark); over a map no wider, as the game draws them.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_closing_frames(
     links: &mut Links,
@@ -988,6 +1004,9 @@ pub fn draw_closing_frames(
     end_height: i16,
 ) {
     let progress = progress as i32;
+    // Over a map drawn wider than the screen: across with the map's drawn width.
+    let across = links.map_drawn_across();
+    let sx = |x: i32| across.map_or(x, |(left, right)| stretched(x, left, right));
     for i in 0..5 {
         let step = if progress > 0 {
             (((progress - i * (ONE / 2) / 5) << 12) / (ONE / 2)).clamp(0, ONE)
@@ -999,6 +1018,7 @@ pub fn draw_closing_frames(
         let y0 = (mul_q12(start_y as i32, back) + mul_q12(end_y as i32, step)) as i16 as i32;
         let x1 = (mul_q12(end_width as i32, step) + (x0 + mul_q12(start_width as i32, back)) as i16 as i32) as i16 as i32;
         let y1 = (mul_q12(end_height as i32, step) + (y0 + mul_q12(start_height as i32, back)) as i16 as i32) as i16 as i32;
+        let (x0, x1) = (sx(x0), sx(x1));
         let rgb = Rgb { r: 0, g: 0, b: (128 - (i << 6) / 5) as u8 };
         let p = |x: i32, y: i32| Point { x, y };
         for points in [
@@ -1034,6 +1054,15 @@ impl Links {
     fn link(&mut self, list: u8, blend: Blend, kind: DrawKind, shape: Shape) {
         let dither = matches!(shape, Shape::Shaded { .. } | Shape::Line { .. });
         self.0.push((list, Draw { layer: PICTURE_LAYER, blend, dither, kind, shape }));
+    }
+
+    /// The left and right of the map linked last, where it is drawn wider than the game's screen (None: no map, or
+    /// one no wider).
+    fn map_drawn_across(&self) -> Option<(i32, i32)> {
+        let (_, draw) = self.0.iter().rev().find(|(_, d)| d.kind == PAPER_MAP)?;
+        let Shape::Picture { dst, .. } = draw.shape else { return None };
+        let (left, right) = (dst[0].x, dst[1].x);
+        (left < -SCREEN_HALF || right > SCREEN_HALF).then_some((left, right))
     }
 
     /// Added to the canvas as the game draws them: the far list first, each list last-linked first, each moved from
@@ -1317,6 +1346,79 @@ mod tests {
             .collect();
         // Linked last, drawn first.
         assert_eq!(srcs, [Rect { x: 160, y: 240, width: 160, height: 240 }, Rect { x: 0, y: 0, width: 320, height: 480 }]);
+    }
+
+    /// The places' scripts' map is drawn as the screen's (the owner, Dec 19): on a wide picture (2704 x 1696 with
+    /// Widescreen on: 192 of the screen's units each side) the town map zoomed in at its left edge (a script's scroll
+    /// 0) is drawn across the whole picture from its own left edge at the picture's, its marks and Harry's arrow where
+    /// they lie at that held scroll (16); with Widescreen off the scroll as it is; the whole map the same on both.
+    #[test]
+    fn the_places_scripts_maps_drawn_as_the_screens() {
+        let make = |on: bool| {
+            let mut w = shown();
+            w.save.set_story_flag(868);
+            place_harry(&mut w, 0, 0, 100);
+            w.screen_size = [2704, 1696];
+            if on {
+                w.picture.widescreen = engine::picture::Widescreen::On;
+            }
+            w
+        };
+        let draws = |w: &mut World, scroll: u16, scale: u16| {
+            let mut links = Links::default();
+            draw_harry(w, &mut links, 1, scroll, 120, scale);
+            draw_markings(w, &mut links, SET_MARKS, 1, 0, 0, scroll, 120, scale);
+            draw_map(w, &mut links, scroll, 120, scale);
+            let mut canvas = Canvas::new(MAP_SCREEN);
+            links.flush(&mut canvas);
+            canvas.draws().to_vec()
+        };
+        let (mut wide, mut four_three) = (make(true), make(false));
+        assert_eq!((drawn_half(&wide), drawn_half(&four_three)), (192, SCREEN_HALF));
+        let zoomed = HALF as u16;
+        assert_eq!(held_scroll(0, zoomed, 192), 16);
+        let map = |d: &[Draw]| match d.iter().find(|d| d.kind == PAPER_MAP).map(|d| d.shape) {
+            Some(Shape::Picture { src, dst, .. }) => (src.x, src.width, dst[0].x, dst[1].x),
+            _ => panic!("no map"),
+        };
+        let others = |d: &[Draw]| d.iter().filter(|d| d.kind != PAPER_MAP).map(|d| (d.kind, d.shape)).collect::<Vec<_>>();
+        let (on, held) = (draws(&mut wide, 0, zoomed), draws(&mut four_three, 16, zoomed));
+        assert_eq!(map(&on), (0, 192, 160 - 192, 160 + 192), "across the picture from the map's left edge");
+        assert_eq!(others(&on), others(&held), "the marks and the arrow at the held scroll");
+        assert!(others(&on).iter().any(|(k, _)| *k == MARKS) && others(&on).iter().any(|(k, _)| *k == HARRY_ARROW));
+        let off = draws(&mut four_three, 0, zoomed);
+        assert_eq!(map(&off), (0, 160, 0, 320), "Widescreen off: the game's screen at the script's scroll");
+        assert_eq!(draws(&mut wide, 0, ONE as u16), draws(&mut four_three, 0, ONE as u16), "the whole map");
+    }
+
+    /// The closing frames over a map drawn wider than the game's screen are laid across with the map's drawn width
+    /// (the lead's ruling, Dec 19): the game's 320 units over the map's left and right; with no map, or over one no
+    /// wider, as the game draws them.
+    #[test]
+    fn the_closing_frames_across_with_the_map() {
+        assert_eq!((stretched(-160, -192, 192), stretched(0, -192, 192), stretched(160, -192, 192)), (-192, 0, 192));
+        let frames = |map: Option<(i32, i32)>| {
+            let mut links = Links::default();
+            if let Some((left, right)) = map {
+                let src = Rect { x: 0, y: 0, width: 1, height: 1 };
+                let picture = Shape::Picture { tex: TexId(1), src, dst: corners(left, -240, right, 240), tint: Tint::NONE };
+                links.link(MAP_LIST, Blend::Opaque, PAPER_MAP, picture);
+            }
+            draw_closing_frames(&mut links, 0, -160, -224, 319, 447, -16, -160, 0, 0);
+            let xs: Vec<i32> = links
+                .0
+                .iter()
+                .filter_map(|(_, d)| match d.shape {
+                    Shape::Line { from, to, .. } if d.kind == CLOSING_FRAMES => Some([from.x, to.x]),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            (*xs.iter().min().unwrap(), *xs.iter().max().unwrap())
+        };
+        assert_eq!(frames(None), (-160, 159));
+        assert_eq!(frames(Some((-160, 160))), (-160, 159));
+        assert_eq!(frames(Some((-192, 192))), (-192, stretched(159, -192, 192)));
     }
 
     /// The markings by story flag: a mark's picture for each of its two flags (the flag after the set's first, then

@@ -393,13 +393,27 @@ fn case_picture(s: &mut Services<'_>, x: &Worn, picture_name: &str, picture: &Pi
         None => picture_name.to_string(),
         Some(c) => {
             let name = format!("pictures3d/made-on-harry-case-{}", design::hex(c));
-            let coloured = kit::holder_picture(&rows_of(picture), c);
-            let texels = coloured.px.iter().flatten().copied().collect();
-            s.loads.hand_made(&name, Picture { width: picture.width, height: picture.height, layers: picture.layers, texels });
+            s.loads.hand_made(&name, in_colour(picture, c));
             name
         }
     };
     (name, layer, row_h)
+}
+
+/// His picture with the pocket's texels in colour `c`.
+fn in_colour(picture: &Picture, c: design::Rgb) -> Picture {
+    let coloured = kit::holder_picture(&rows_of(picture), c);
+    Picture { width: picture.width, height: picture.height, layers: picture.layers, texels: coloured.px.iter().flatten().copied().collect() }
+}
+
+/// The pocket's picture for the flashlight lying in a place, handed to the drawing: the pocket's colour row (`layer`) of
+/// the picture it has on him, made a place's (`meshes::row_of_a_place`): his jacket's texels take the fog as a
+/// character's do, and as a place's the pocket lay black in the café's haze.
+fn lying_picture(s: &mut Services<'_>, x: &Worn, picture: &Picture, layer: u32) -> String {
+    let coloured = x.pick.case.map(|c| in_colour(picture, c));
+    let name = format!("pictures3d/made-on-harry-lying-case-{}", x.pick.case.map_or_else(|| "own".to_string(), design::hex));
+    s.loads.hand_made(&name, crate::map::meshes::row_of_a_place(coloured.as_ref().unwrap_or(picture), layer));
+    name
 }
 
 /// The flashlight as the item view shows it (the inventory's ring and the close-up as it is picked up), when his
@@ -441,7 +455,8 @@ fn bounds_of(m: &Mesh) -> [V3; 2] {
 /// in its pocket as the item view shows it, laid where the place's own lamp lies (the owner, Nov 15, 6:45 pm: "one
 /// flashlight model with the case, used everywhere"). The place's lamp (the café's, a simpler model of the same lamp,
 /// in the same axes: its lens at its +z end, lying on its back) gives the place and the size: the item model sized to
-/// its length, centred on it, its back where the place's lamp's is.
+/// its length, centred on it, its back where the place's lamp's is. Its pocket takes the place's fog, as the things
+/// round it do (`lying_picture`).
 fn make_lying(w: &mut World, s: &mut Services<'_>) {
     let o = &mut w.chars.on_harry;
     if o.lying.iter().all(|l| l.2.is_some()) {
@@ -453,6 +468,8 @@ fn make_lying(w: &mut World, s: &mut Services<'_>) {
         }
         return;
     };
+    let Some(x) = o.worn.iter().flatten().find(|x| x.item == FLASHLIGHT) else { return };
+    let Some((_, picture)) = &o.harry_picture else { return };
     for (plain, read, made) in o.lying.iter_mut().filter(|l| l.2.is_none()) {
         let Some(model) = read.get(s, plain.as_str()) else { continue };
         let [llo, lhi] = bounds_of(&model);
@@ -468,6 +485,10 @@ fn make_lying(w: &mut World, s: &mut Services<'_>) {
         }
         let [lo, hi] = bounds_of(&mesh);
         mesh.bounds = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+        // (The pocket's material is the last one: `in_its_pocket`.)
+        if let Some(pocket) = mesh.materials.last_mut() {
+            (pocket.picture, pocket.layer) = (lying_picture(s, x, picture, pocket.layer), 0);
+        }
         let name = format!("meshes/made-on-harry-lying-{}{}", plain.as_str().trim_start_matches("meshes/"), round_end(o.round));
         s.loads.hand_made(&name, mesh);
         *made = Some(Some(MeshName::new(&name)));
@@ -703,6 +724,7 @@ fn r_back(r: &Frame, q: V3) -> V3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine::draw2d::Texel;
 
     fn files(id: &str, item: &str) -> DesignFiles {
         DesignFiles {
@@ -734,5 +756,57 @@ mod tests {
         let worn = picked(&settings, &[files("flashlight-1-game", "Radio")], 0);
         assert!(worn.is_empty(), "a radio's design on the flashlight's line");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// What the drawing is handed, by name.
+    #[derive(Clone, Default)]
+    struct Handed(std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>>);
+
+    impl engine::loads::Drawing for Handed {
+        fn ask(&self, _: &str) {}
+        fn made(&self, name: &str, bytes: Vec<u8>) {
+            self.0.borrow_mut().insert(name.to_string(), bytes);
+        }
+        fn settle(&self, _: std::time::Duration) -> usize {
+            0
+        }
+    }
+
+    /// The flashlight lying in a place takes the place's fog as the things round it do: its pocket is drawn from a
+    /// picture of its own, the pocket's colour row of his texel for texel, each solid texel with the see-through mark,
+    /// a clear one still clear. The item view's keeps his picture, its texels solid.
+    #[test]
+    fn the_lying_flashlights_pocket_takes_the_fog() {
+        let row = |red: u8| [[red, 1, 2, Texel::SOLID], [red, 3, 4, Texel::CLEAR]].concat();
+        let his = Picture { width: 2, height: 1, layers: 2, texels: [row(10), row(20)].concat() };
+        let cased = Mesh {
+            positions: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            materials: vec![material("pictures3d/lamp", 0), material("pictures3d/his", 1)],
+            ..Mesh::default()
+        };
+        let place = MeshName::new("meshes/PLACE.3");
+        let mut w = crate::chars::testing::world(crate::chars::testing::data());
+        let o = &mut w.chars.on_harry;
+        let (design, pick) = (Design::read(&files("flashlight-1-game", "Flashlight")).unwrap(), Pick::parse("flashlight-1-game | Left breast pocket").unwrap());
+        o.worn = Some(vec![Worn { item: FLASHLIGHT, design, at: 0, pick, round: 0, made: None }]);
+        o.harry_picture = Some(("pictures3d/his".into(), Arc::new(his)));
+        o.cased = Some((Arc::new(cased.clone()), bounds_of(&cased)));
+        o.lying = vec![(place, Read::In(Arc::new(cased.clone())), None)];
+        let handed = Handed::default();
+        crate::chars::testing::with_services(std::path::Path::new("/nonexistent"), |s| {
+            s.loads.draw_with(Box::new(handed.clone()));
+            make_lying(&mut w, s);
+        });
+        let handed = handed.0.borrow();
+        let name = w.chars.on_harry.lying[0].2.clone().flatten().expect("made");
+        let mesh: Mesh = engine::named::decode(&handed[name.as_str()]).unwrap();
+        assert_eq!(mesh.materials[0], cased.materials[0], "its head is the lamp's own");
+        let pocket = &mesh.materials[1];
+        assert_ne!(pocket.picture, "pictures3d/his", "a picture of its own");
+        assert_eq!(Material { picture: "pictures3d/his".into(), layer: 1, ..pocket.clone() }, cased.materials[1], "drawn as before otherwise");
+        let own: Picture = engine::named::decode(&handed[&pocket.picture]).unwrap();
+        assert_eq!((own.width, own.height, own.layers, pocket.layer), (2, 1, 1, 0));
+        assert_eq!(own.texels, [[20, 1, 2, Texel::SEE_THROUGH], [20, 3, 4, Texel::CLEAR]].concat());
+        assert_eq!(w.chars.on_harry.cased.as_ref().unwrap().0.materials, cased.materials, "the item view's as it was");
     }
 }

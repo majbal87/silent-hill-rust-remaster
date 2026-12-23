@@ -9,7 +9,8 @@
 //! silent-hill-remaster [--disc <.cue>] [--records <folder>] [--app-dir <folder>] [--deadline-secs S]
 //!     the window (the owner starts it; nothing else does); with no disc or records given and the app folder's game
 //!     not prepared, the first open's window comes first: the player's game chosen, prepared, their saves brought in
-//!     (first_open.rs)
+//!     (first_open.rs); with the disc given (SH_DISC: the Efficient game) and no records, the same window shows the
+//!     preparing while the game is not prepared, the disc given read without asking
 //! silent-hill-remaster --headless --frames N --out <folder> [--every K] [--from P] [--deadline-secs S] [--pads <file>]
 //!     [--size WxH] [--disc <.cue>] [--records <folder>] [--app-dir <folder>] [--named <file>] [--load-save <number>] [--feel-log <folder>]
 //!     [--sound-log <file>]
@@ -68,11 +69,11 @@
 //!
 //! The disc: `--disc`, else `SH_DISC`, else chosen by the player in the first open's window (first_open.rs); needed
 //! only until the records, and Sound: Original's set in them, are made (records.rs). The app folder:
-//! `~/Library/Application Support/<APP_NAME>` (records in `data/`, `settings.txt`, `saves/`); `--app-dir`'s, else the
+//! `~/Library/Application Support/<APP_NAME>` (records in `data/`, `settings.txt`, `saves/`, the paper maps' finer
+//! pictures made from the records in `clear-maps/`: made_maps.rs); `--app-dir`'s, else the
 //! one a check's bundle names inside it (`Contents/Resources/app-dir.txt`, tools/dev-app.sh: the player's app names
-//! none). What the app carries
-//! inside itself (inside.rs: the owner's looks, effects and feel, Harry's designs, Clear Maps' pictures, the X note's
-//! place) stands in for what the app folder and SH Studio do not have; a new player's settings.txt starts as the
+//! none). What the app carries inside itself (inside.rs: the owner's looks, effects and feel, Harry's designs, the X
+//! note's place) is independent of editing tools. A new player's settings.txt starts as the
 //! carried one.
 //!
 //! Fixed numbers, who decided them (ours): the headless run's default deadline (10 minutes) and K (60, a picture a
@@ -85,7 +86,10 @@ mod first_open;
 mod headless;
 mod inside;
 mod live;
+mod made_maps;
+mod map_looks;
 mod on_harry;
+mod on_harry_made;
 mod play;
 mod previews;
 mod grounding;
@@ -320,11 +324,11 @@ fn run(list: Vec<String>) -> Result<(), String> {
         Some(r) => r.clone(),
         None => a.app_dir.clone().map_or_else(app_folder, Ok)?.join("data"),
     };
-    // The player's double-click (no disc or records given, a window): the first open's window while the game is not
-    // prepared, or with its saves question still to be answered (first_open.rs).
-    let player = !a.headless && !a.bake_grounding && disc.is_none() && a.records.is_none();
-    if player {
-        // What earlier opens cut hard left (records.rs `sweep`), removed aside: a large folder takes a while to go.
+    // A start of the app's own on its own folder (a window, no --records), the disc given or not.
+    let own = own_start(&a);
+    if own {
+        // What earlier opens cut hard left (records.rs `sweep`), removed aside: a large folder takes a while to go. Every
+        // start of the app's own on its own folder, the disc given or not (the Efficient game's SH_DISC).
         let (app_dir, data) = (a.app_dir.clone().map_or_else(app_folder, Ok)?, records.clone());
         let swept = std::thread::Builder::new().name("leftovers".into()).spawn(move || {
             for said in records::sweep(&app_dir, &data, &records::running) {
@@ -334,12 +338,13 @@ fn run(list: Vec<String>) -> Result<(), String> {
         if let Err(e) = swept {
             eprintln!("[app] what earlier opens left not looked for: {e}");
         }
+        // The first open's window (first_open.rs) before the game, when it is wanted (`first_window`).
         let prepared = records::prepared(&records);
-        if first_open::wanted(prepared, &a.app_dir.clone().map_or_else(app_folder, Ok)?) {
+        if first_window(disc.is_some(), prepared, &a.app_dir.clone().map_or_else(app_folder, Ok)?) {
             if prepared {
                 grounding::step_beside(&records);
             }
-            return first_open(records, a.app_dir, a.deadline);
+            return first_open(records, a.app_dir, a.deadline, disc);
         }
     }
     records::ready(disc.as_deref(), &records, a.records.is_none())?;
@@ -381,7 +386,23 @@ fn run(list: Vec<String>) -> Result<(), String> {
         return headless::run(&o);
     }
     grounding::step_beside(&records);
-    window(records, a.app_dir, a.deadline, player)
+    window(records, a.app_dir, a.deadline, own, disc)
+}
+
+/// Whether the first open's window (first_open.rs) comes before the game at a start of the app's own (`own_start`):
+/// with no disc given (the Rust Remaster's double-click), while the game is not prepared or its saves question is still
+/// to be answered (`first_open::wanted`); with the disc given (the Efficient game's SH_DISC, or --disc), only to show
+/// the preparing while the game is not prepared, the disc given read without asking and no saves question.
+fn first_window(disc_given: bool, prepared: bool, app_dir: &std::path::Path) -> bool {
+    if disc_given { !prepared } else { first_open::wanted(prepared, app_dir) }
+}
+
+/// Whether this start is the app's own on its own folder: a window (not a run without one, not a bake) on the app
+/// folder's own records (no --records), the disc given or not. What earlier opens cut hard left in that folder is
+/// removed at such a start (records.rs `sweep`): in the Rust Remaster (no disc given) and in the Efficient game, whose
+/// Info.plist gives SH_DISC, alike. A check's run on records of its own (--records) or without a window sweeps nothing.
+fn own_start(a: &Args) -> bool {
+    !a.headless && !a.bake_grounding && a.records.is_none()
 }
 
 /// The file in the app folder that the one running copy holds (`hold`).
@@ -469,24 +490,24 @@ fn saves(a: &Args) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn first_open(data: PathBuf, app_dir: Option<PathBuf>, deadline: Option<Duration>) -> Result<(), String> {
+fn first_open(data: PathBuf, app_dir: Option<PathBuf>, deadline: Option<Duration>, disc: Option<PathBuf>) -> Result<(), String> {
     let app_dir = app_dir.map_or_else(app_folder, Ok)?;
-    first_open::run(window::Options { data, app_dir, deadline }, None)
+    first_open::run(window::Options { data, app_dir, deadline }, None, disc)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn first_open(data: PathBuf, _app_dir: Option<PathBuf>, _deadline: Option<Duration>) -> Result<(), String> {
-    records::ready(None, &data, true)
+fn first_open(data: PathBuf, _app_dir: Option<PathBuf>, _deadline: Option<Duration>, disc: Option<PathBuf>) -> Result<(), String> {
+    records::ready(disc.as_deref(), &data, true)
 }
 
 #[cfg(target_os = "macos")]
-fn window(data: PathBuf, app_dir: Option<PathBuf>, deadline: Option<Duration>, player: bool) -> Result<(), String> {
+fn window(data: PathBuf, app_dir: Option<PathBuf>, deadline: Option<Duration>, own: bool, disc: Option<PathBuf>) -> Result<(), String> {
     let app_dir = app_dir.map_or_else(app_folder, Ok)?;
-    window::run(window::Options { data, app_dir, deadline }, player)
+    window::run(window::Options { data, app_dir, deadline }, own, disc)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn window(_data: PathBuf, _app_dir: Option<PathBuf>, _deadline: Option<Duration>, _player: bool) -> Result<(), String> {
+fn window(_data: PathBuf, _app_dir: Option<PathBuf>, _deadline: Option<Duration>, _own: bool, _disc: Option<PathBuf>) -> Result<(), String> {
     Err("the window runs on the Mac only for now; --headless runs anywhere".into())
 }
 
@@ -561,6 +582,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(second.is_err(), "the second copy ran: {second:?}");
         assert!(after.is_ok(), "{after:?}");
+    }
+
+    /// A start of the app's own on its own folder sweeps what earlier opens left there, the disc given (the Efficient
+    /// game's SH_DISC, or --disc) or not; a run on records of its own, without a window, or a bake, does not.
+    #[test]
+    fn the_apps_own_start_sweeps_with_the_disc_given_or_not() {
+        let own = |flags: &[&str]| own_start(&parse(flags.iter().map(|f| f.to_string()).collect()).unwrap());
+        assert!(own(&[]), "the installed app gives no flags");
+        assert!(own(&["--disc", "x.cue"]) && own(&["--app-dir", "a", "--deadline-secs", "5"]));
+        assert!(!own(&["--records", "r"]) && !own(&["--headless", "--frames", "1", "--out", "o"]) && !own(&["--bake-grounding"]));
+    }
+
+    /// The sweep at such a start, in a folder laid out as an app folder with a prepared game: a part folder (the old
+    /// converter's banks, songs and streams in it) of a process that has ended goes; one of a process still running
+    /// (still writing it), this process's own, the prepared game, the saves, the settings and the lock stay.
+    #[test]
+    fn the_sweep_leaves_what_a_running_process_writes() {
+        let dir = std::env::temp_dir().join(format!("app-own-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut ended = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        ended.wait().unwrap();
+        let mut live = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let (gone, writing, mine) = (format!("data.part-{}", ended.id()), format!("data.part-{}", live.id()), format!("data.part-{}", std::process::id()));
+        for folder in ["data/maps", "saves", "on-harry", &format!("{gone}/banks"), &format!("{gone}/songs"), &format!("{gone}/streams"), &format!("{writing}/maps"), &format!("{mine}/maps")] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join("x"), "x").unwrap();
+        }
+        for f in ["data/converted.txt", "settings.txt", RUNNING] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let said = records::sweep(&dir, &dir.join("data"), &records::running);
+        let _ = live.kill();
+        let _ = live.wait();
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let mut kept = vec!["data".to_string(), writing, mine, "on-harry".into(), RUNNING.into(), "saves".into(), "settings.txt".into()];
+        kept.sort();
+        assert_eq!(left, kept);
+    }
+
+    /// The first open's window at a start of the app's own: with the disc given (the Efficient game's SH_DISC), only
+    /// while the game is not prepared (its preparing shown, no saves question); with none, also for the saves question.
+    #[test]
+    fn the_preparing_is_shown_with_the_disc_given() {
+        let dir = std::env::temp_dir().join(format!("app-first-window-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shown = [first_window(true, false, &dir), first_window(true, true, &dir), first_window(false, false, &dir), first_window(false, true, &dir)];
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(shown, [true, false, true, cfg!(target_os = "macos")], "no saves and no Skip yet: the Rust Remaster asks its question");
     }
 
     /// The player's own start (the installed app gives no flags) asks for no end: only a run that gives

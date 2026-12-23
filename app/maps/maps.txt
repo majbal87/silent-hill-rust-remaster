@@ -1,0 +1,460 @@
+# Clear Maps' own part: where things are on the game's paper maps, and the owner's looks for them. Written by
+# tools/clear-maps from his saved maps; read by app/src/map_looks.rs. Nothing of the game's pictures is here.
+#
+# paper <picture>: boxes in the picture's pixels (left top right bottom, the last ones in it); `flat`: the sewers'
+# paper and tunnels made one tone each, told apart at this brightness.
+paper 0TOWN
+  frame 10 20 310 460
+  title 198 33 300 87
+  compass 279 130 304 193
+  name 125 112 173 126
+  name 118 232 182 247
+  name 147 313 191 327
+  name 107 431 170 445
+  name 177 45 187 172
+  name 116 130 124 223
+  name 54 200 66 318
+  name 236 187 245 286
+  name 297 214 310 393
+  name 86 271 174 289
+  name 193 91 231 100
+  name 200 101 223 109
+  name 190 175 206 183
+  name 191 184 205 191
+  name 186 212 203 222
+  name 187 222 207 230
+  name 139 327 163 336
+  name 137 336 169 345
+  name 185 335 212 347
+  name 188 349 216 361
+  name 229 321 263 330
+  name 270 336 290 345
+  name 270 345 293 354
+  name 270 354 285 363
+  name 11 369 44 381
+  name 12 383 78 398
+  name 144 106 157 110
+  name 162 106 172 110
+  name 203 123 218 127
+  name 76 128 100 133
+  name 102 129 116 134
+  name 119 130 135 134
+  name 139 130 156 135
+  name 188 132 201 137
+  name 155 135 175 141
+  name 135 138 149 142
+  name 160 163 175 167
+  name 213 129 224 135
+  name 215 136 237 143
+  name 123 251 137 255
+  name 123 257 136 261
+  name 123 263 136 267
+  name 139 251 147 255
+  name 139 257 149 261
+  name 139 263 147 267
+  name 152 249 161 253
+  name 151 255 165 259
+  name 152 261 162 265
+  name 184 250 203 255
+  name 212 248 224 254
+  name 199 255 223 261
+  name 168 261 202 269
+  name 212 305 230 311
+  name 57 329 79 335
+  name 88 330 103 334
+  name 74 336 98 342
+  name 161 416 175 422
+  name 142 424 165 430
+  name 169 424 186 430
+paper BSTLN
+  frame 10 20 310 460
+  title 28 43 118 97
+  compass 50 113 76 177
+  name 80 108 214 129
+  name 18 163 25 317
+  name 157 231 210 249
+  name 134 391 228 409
+  name 116 283 124 391
+  name 118 259 124 277
+  name 175 292 183 378
+  name 177 269 183 287
+  name 235 286 243 386
+  name 237 263 243 281
+  name 252 104 300 117
+  name 252 120 305 133
+  name 131 184 158 197
+  name 130 351 163 361
+  name 133 439 226 452
+  name 251 27 290 35
+  name 218 36 230 45
+  name 191 64 229 73
+  name 208 94 230 102
+  name 199 133 230 141
+  name 250 175 271 183
+  name 202 188 232 196
+  name 210 199 222 207
+  name 174 193 191 200
+  name 179 200 189 206
+  name 189 205 200 212
+  name 200 209 210 216
+  name 142 206 168 215
+  name 168 208 178 216
+  name 252 206 269 216
+  name 221 243 261 251
+  name 148 252 162 260
+  name 130 259 139 267
+  name 140 259 150 267
+  name 185 252 230 260
+  name 189 260 231 266
+  name 159 262 168 268
+  name 159 268 168 275
+  name 130 275 146 282
+  name 131 283 144 290
+  name 146 275 161 282
+  name 152 282 157 288
+  name 146 289 173 296
+  name 192 277 211 285
+  name 219 276 230 284
+  name 253 267 288 274
+  name 252 283 275 291
+  name 252 298 288 306
+  name 288 298 301 306
+  name 185 288 206 296
+  name 188 295 218 302
+  name 186 309 207 318
+  name 129 322 139 329
+  name 139 322 150 329
+  name 158 325 173 333
+  name 156 339 174 348
+  name 196 340 228 348
+  name 252 338 261 346
+  name 261 338 271 346
+  name 185 353 208 361
+  name 209 355 229 363
+  name 194 361 213 369
+  name 251 359 263 367
+  name 129 367 159 374
+  name 185 369 224 377
+  name 143 375 174 383
+  name 78 382 107 390
+  name 84 421 108 429
+  name 82 435 111 443
+  name 183 424 214 432
+  name 249 424 270 432
+paper RSORT
+  frame 10 20 310 460
+  title 33 42 124 93
+  compass 259 367 285 430
+  name 162 25 247 39
+  name 214 48 287 67
+  name 204 95 259 116
+  name 194 96 202 212
+  name 196 73 202 90
+  name 236 154 244 250
+  name 238 129 244 145
+  name 27 222 117 238
+  name 134 222 225 240
+  name 12 136 19 394
+  name 50 344 119 364
+  name 205 128 236 141
+  name 213 144 228 157
+  name 244 123 274 136
+  name 251 136 281 149
+  name 208 191 224 201
+  name 206 203 237 215
+  name 110 401 158 419
+  name 230 78 263 88
+  name 72 243 108 253
+  name 111 243 145 253
+paper SCLBF
+  title 8 19 79 127
+  compass 25 141 57 190
+  icon 255 373 284 400
+  name 210 340 239 351
+  name 213 352 236 364
+  name 208 410 238 420
+  name 256 370 266 382
+paper SCL1F
+  title 8 19 79 127
+  compass 25 150 57 199
+  icon 108 370 115 397
+  icon 107 403 115 427
+  icon 101 80 129 107
+  icon 256 373 284 417
+  name 142 74 177 86
+  name 236 75 257 87
+  name 93 167 131 179
+  name 100 180 124 191
+  name 93 292 131 304
+  name 100 305 124 316
+  name 260 164 284 176
+  name 260 177 283 188
+  name 260 290 284 302
+  name 260 303 283 314
+  name 169 233 216 246
+  name 212 295 238 306
+  name 212 307 240 318
+  name 138 374 180 386
+  name 203 375 246 386
+  name 179 393 203 405
+  name 171 437 214 450
+  name 119 96 129 105
+  name 255 370 268 381
+  name 255 419 275 428
+paper SCL2F
+  title 8 19 79 127
+  compass 25 141 57 190
+  icon 108 373 115 397
+  icon 107 403 115 427
+  icon 101 57 129 100
+  icon 256 397 284 417
+  name 146 68 161 80
+  name 133 81 174 93
+  name 141 94 167 105
+  name 165 57 205 68
+  name 177 69 192 80
+  name 209 69 240 80
+  name 209 81 240 92
+  name 248 75 280 87
+  name 99 173 124 184
+  name 99 185 124 197
+  name 260 169 284 180
+  name 260 181 283 193
+  name 99 293 124 304
+  name 99 305 124 317
+  name 260 289 284 300
+  name 260 301 283 313
+  name 147 389 173 400
+  name 149 401 171 413
+  name 210 388 239 399
+  name 213 400 235 412
+  name 110 51 128 62
+  name 118 98 128 108
+  name 255 418 275 427
+paper SCLRF
+  title 8 19 79 127
+  compass 25 150 58 199
+  icon 101 63 129 80
+  name 182 85 202 97
+  name 110 51 128 62
+paper DRN1F
+  frame 10 20 310 460
+  compass 51 120 77 185
+  scale 207 385 293 410
+  name 34 293 71 315
+  name 106 406 141 425
+  flat 118
+paper DRN2F
+  frame 10 20 310 460
+  compass 269 40 295 107
+  scale 33 59 119 83
+  name 37 129 72 149
+  name 268 254 303 273
+  flat 118
+paper DRNBK
+  frame 10 20 310 460
+  compass 267 47 293 110
+  scale 33 363 118 390
+  name 14 93 51 113
+  name 211 200 249 217
+  flat 145
+paper HSPBF
+  title 8 17 80 127
+  compass 30 143 55 207
+  icon 251 140 284 160
+  name 253 79 290 89
+  name 172 88 210 103
+  name 251 158 262 167
+  name 243 180 286 193
+  name 250 194 278 206
+  name 170 206 213 223
+  name 248 239 280 252
+  name 250 253 278 265
+paper HSP1F
+  title 8 17 80 127
+  compass 32 133 57 200
+  icon 152 370 160 397
+  icon 176 370 184 397
+  icon 119 337 144 417
+  icon 251 127 284 150
+  name 103 80 160 92
+  name 170 80 210 92
+  name 253 79 290 89
+  name 129 124 165 137
+  name 252 121 271 129
+  name 130 163 155 175
+  name 242 182 286 193
+  name 250 195 276 205
+  name 118 230 170 241
+  name 133 243 154 253
+  name 173 253 210 263
+  name 180 266 202 276
+  name 247 248 280 258
+  name 245 312 282 323
+  name 250 325 276 335
+  name 193 373 214 384
+  name 193 385 214 395
+  name 216 378 240 390
+  name 243 386 287 397
+  name 252 398 274 408
+  name 122 414 133 423
+paper HSP2F
+  title 8 17 80 127
+  compass 32 133 57 200
+  icon 152 370 160 397
+  icon 176 370 184 397
+  icon 97 337 144 412
+  name 105 84 133 96
+  name 108 97 131 109
+  name 253 79 290 89
+  name 250 132 276 145
+  name 250 146 276 158
+  name 105 155 133 168
+  name 108 169 131 181
+  name 250 191 276 204
+  name 250 205 276 217
+  name 105 204 133 217
+  name 108 218 131 230
+  name 105 252 133 264
+  name 108 265 131 277
+  name 175 252 207 265
+  name 175 266 207 278
+  name 243 268 285 281
+  name 250 282 276 293
+  name 250 294 276 306
+  name 193 364 238 377
+  name 200 378 230 389
+  name 200 390 230 401
+  name 243 372 286 385
+  name 250 386 276 397
+  name 100 414 121 424
+  name 122 414 133 424
+paper HSP3F
+  title 8 17 80 127
+  compass 28 137 54 200
+  icon 152 370 160 397
+  icon 176 370 184 397
+  icon 97 337 144 412
+  name 105 84 133 96
+  name 108 97 131 109
+  name 253 79 290 89
+  name 250 132 276 144
+  name 250 145 276 158
+  name 105 155 133 167
+  name 108 168 131 181
+  name 105 204 133 216
+  name 108 217 131 229
+  name 250 204 276 216
+  name 250 217 276 230
+  name 105 252 133 263
+  name 108 264 131 277
+  name 175 251 207 264
+  name 175 265 207 277
+  name 250 288 276 300
+  name 250 301 276 313
+  name 193 371 238 383
+  name 200 384 230 396
+  name 243 371 286 383
+  name 250 384 276 396
+  name 100 414 121 424
+  name 122 414 133 424
+# sheet <marks' sheet>: each mark's corner on it and what it is; one that holds two, where the second begins.
+sheet 0TOWN
+  0 0 cross
+  0 64 scribble
+  0 128 cross
+  16 0 circle
+  32 0 check
+  32 32 line
+  48 0 dot
+  64 0 words
+  64 32 line
+  80 0 scribble
+  80 64 line left-of 91 words
+  80 112 dot above 145 words
+  80 160 circle
+  96 0 dot
+  96 32 line
+  112 64 line
+sheet BSTLN
+  0 0 cross
+  0 128 dot above 148 words
+  16 0 circle
+  32 0 check
+  48 64 cross
+  64 0 line
+  80 64 cross
+sheet SCL
+  0 0 scribble
+  0 32 words
+  0 64 words
+  16 0 scribble
+  32 0 line
+  32 32 words
+  48 0 line
+  64 0 cross
+  64 32 line
+  80 0 circle
+  80 32 scribble
+  96 0 words
+  96 32 line
+sheet DRN
+  0 16 cross
+  16 0 line
+  24 0 line
+  56 0 line
+  64 0 line
+sheet HSP
+  0 0 scribble
+  0 32 words
+  16 0 scribble
+  32 0 line
+  48 0 line
+  64 32 line
+  80 32 line
+# looks [map]: every map's, then those a map has of its own. A printed thing: sharpness, ink, tone, grain, emphasis
+# (per cent; 0 100 0 100 0 changes nothing). A mark: thickness (the game's lines), sharpness (per cent), its cells'
+# width and height on the sheet (his Pixels, worked out here so every Mac has the same numbers).
+looks
+  names 23 100 0 100 15
+  lines 49 100 0 100 0
+  icons 62 135 0 100 0
+  compass 23 100 0 100 14
+  title 28 100 0 100 0
+  scale 0 100 0 100 0
+  border 50 100 0 100 0
+  cross 1 78 0.46329402635137035 0.5987393483515777
+  circle 0.75 77 0.4537595821578562 0.5904963346181624
+  check 0 78 0.46329402635137035 0.5987393483515777
+  line 1 77 0.4537595821578562 0.5904963346181624
+  dot 0 70 0.4537595821578562 0.5904963346181624
+  scribble 0.5 68 0.4444213538033313 0.5823668047832021
+  words 0.25 66 0.25250362027467527 0.5050072405493505
+looks central-silent-hill-fog
+  compass 23 100 0 100 21
+looks central-silent-hill-other-world
+  compass 23 100 0 100 21
+looks resort-area
+  compass 23 100 0 100 18
+looks school-1f-fog
+  words 1 66 0.25250362027467527 0.5050072405493505
+looks school-2f-fog
+  words 0.25 66 0.25250362027467527 0.5050072405493505
+looks school-1f-other-world
+  words 0.5 66 0.25250362027467527 0.5050072405493505
+looks hospital-basement-fog
+  names 23 100 0 100 20
+looks hospital-1f-fog
+  names 23 100 0 100 20
+looks hospital-2f-fog
+  names 23 100 0 100 20
+looks hospital-3f-fog
+  names 23 100 0 100 20
+looks hospital-basement-other-world
+  names 23 100 0 100 20
+looks hospital-1f-other-world
+  names 23 100 0 100 20
+looks hospital-2f-other-world
+  names 23 100 0 100 20
+looks hospital-3f-other-world
+  names 23 100 0 100 20

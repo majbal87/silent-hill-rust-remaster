@@ -335,20 +335,15 @@ pub fn set_waypoint(w: &mut World, absolute: bool, character: bool, i: usize, he
 /// round it.
 #[allow(clippy::too_many_arguments)]
 pub fn box_on_screen(view: &View, min_x: i32, max_x: i32, min_y: i32, max_y: i32, min_z: i32, max_z: i32) -> bool {
-    box_within(view, view.screen.width as i32, min_x, max_x, min_y, max_y, min_z, max_z)
+    columns_seen_in(view, min_x, max_x, min_y, max_y, min_z, max_z).is_some_and(|columns| columns <= view.screen.width as i32)
 }
 
-/// `box_on_screen` for what the game decides to draw alone (never a rule): the box against the picture's own columns
-/// (`World::drawn_columns`: wider than the game's screen with Widescreen on), so a thing in the picture's sides is
-/// drawn as one in its middle is. With Widescreen off, `box_on_screen` exactly.
+/// `box_on_screen` for what the game decides to draw alone (never a rule): the least columns a picture has to show the
+/// box, by the same test (at least the game's screen's own: on that screen the box is in every picture), none in no
+/// picture however wide. What is added for a wide picture's sides is told it (`map::for_sides`), so a thing in them is drawn as one in
+/// the picture's middle is, whether the picture is wide as the step runs or once it is shown (screens/show_game.rs).
 #[allow(clippy::too_many_arguments)]
-pub fn box_in_picture(w: &World, min_x: i32, max_x: i32, min_y: i32, max_y: i32, min_z: i32, max_z: i32) -> bool {
-    box_within(&w.view, w.drawn_columns().max(w.view.screen.width as i32), min_x, max_x, min_y, max_y, min_z, max_z)
-}
-
-/// The box test of `box_on_screen` against a screen `columns` wide.
-#[allow(clippy::too_many_arguments)]
-fn box_within(view: &View, columns: i32, min_x: i32, max_x: i32, min_y: i32, max_y: i32, min_z: i32, max_z: i32) -> bool {
+pub fn columns_seen_in(view: &View, min_x: i32, max_x: i32, min_y: i32, max_y: i32, min_z: i32, max_z: i32) -> Option<i32> {
     let rotation = view.world_to_view.rotation;
     let first = maths::rotate(&rotation, [min_x >> 4, min_y >> 4, min_z >> 4]);
     let back = view.world_to_screen_move();
@@ -366,9 +361,13 @@ fn box_within(view: &View, columns: i32, min_x: i32, max_x: i32, min_y: i32, max
             top = top.min(seen.y);
         }
     }
-    let half_width = columns / 2 + 2;
     let half_height = (view.screen.height / 2) as i32 + 2;
-    !(right < -half_width || half_width < left || bottom < -half_height || half_height < top)
+    if left > right || bottom < -half_height || half_height < top {
+        return None;
+    }
+    // (In a picture from the half width, 2 pixels round it, that its nearer side is at.)
+    let nearer = left.max(right.saturating_neg());
+    Some(nearer.saturating_sub(2).saturating_mul(2).max(view.screen.width as i32))
 }
 
 #[cfg(test)]

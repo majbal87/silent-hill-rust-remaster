@@ -129,8 +129,10 @@ pub fn event(w: &mut World, s: &mut Services<'_>, index: i32) {
 
 /// The light coming on, the first time: in the dark with the borders up, the camera looks up at it from the south; after
 /// 1.5 s the effect starts, 0.2 s later the light brightens (0.225 a second) to 2.25, then dims (0.45 a second) to 1.3843
-/// and flickers from then on. Skippable from the third step: the effect settles, the effect slots of its coming on end. At
-/// the end Harry is free, the light settled, the screen fades in, the camera is automatic again, and the game saves itself.
+/// and flickers from then on. Skippable from the third step: the effect settles, the effect slots of its coming on end, and
+/// the light flickers from then on as after the whole scene (the original's skip left the light's flag unset: it burned
+/// steady through the fight). At the end Harry is free, the light settled, the screen fades in, the camera is automatic
+/// again, and the game saves itself.
 fn light_comes_on(w: &mut World, s: &mut Services<'_>) {
     if step(w) >= 3 && shared::skip_pressed(w) {
         let fire = &mut w.effects.map_fx.fire;
@@ -144,6 +146,8 @@ fn light_comes_on(w: &mut World, s: &mut Services<'_>) {
             }
         }
         back_to_auto(w, true);
+        // The light is on: step 5's flag, which the skip jumps past.
+        events::set_story_flag(w, LIGHT_ON);
         crate::end_play_steps(w);
     }
     let s0 = step(w);
@@ -348,4 +352,56 @@ fn update_world_objects(w: &mut World, s: &mut Services<'_>) {
     map::add_object(w, wheel, WHEEL_AT, [0, wheel_heading, 0]);
     let fade = w.effects.map_fx.fire.strength as i32;
     requests::update_with_falloff(w, s, HUM, HUM_PLACE, 128 - maths::mul_fixed(fade, 128), q12(16.0), 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use engine::controller::Buttons;
+
+    use super::*;
+    use crate::chars::testing::{data, with_services, world};
+
+    /// The light as the scene leaves it, over the two seconds after it: the scene run from the light brightening (step 4)
+    /// to its end, the skip button pressed there or not.
+    fn after_the_scene(skipped: bool) -> (World, Vec<i16>) {
+        let mut w = world(data());
+        w.map.name = NAME.into();
+        with_services(std::path::Path::new("/nonexistent"), |s| {
+            init_world_objects(&mut w, s);
+            w.input.pads = vec![crate::input::Pad::default()];
+            w.options.controls[2] = Buttons::NORTH;
+            crate::set_play_step(&mut w, 4);
+            if skipped {
+                w.input.pads[0].pressed = Buttons::NORTH;
+            }
+            for _ in 0..600 {
+                light_comes_on(&mut w, s);
+                update_world_objects(&mut w, s);
+                w.input.pads[0].pressed = Buttons::NONE;
+                if flag(&w, LIGHT_SCENE_OVER) {
+                    break;
+                }
+            }
+            assert!(flag(&w, LIGHT_SCENE_OVER), "the scene ended");
+            let strengths = (0..60)
+                .map(|_| {
+                    update_world_objects(&mut w, s);
+                    w.environment.attachment.strength
+                })
+                .collect();
+            (w, strengths)
+        })
+    }
+
+    /// The light flickers through the fight however its scene ended, seen whole or skipped, and the autosave the scene
+    /// makes keeps it so.
+    #[test]
+    fn the_light_flickers_after_the_scene_is_skipped() {
+        for skipped in [false, true] {
+            let (w, strengths) = after_the_scene(skipped);
+            assert!(flag(&w, LIGHT_ON) && w.save_list.autosave.story_flag(LIGHT_ON), "skipped: {skipped}: the light is on");
+            let (low, high) = (strengths.iter().min().unwrap(), strengths.iter().max().unwrap());
+            assert!(high - low > 400, "skipped: {skipped}: it flickers ({low} to {high})");
+        }
+    }
 }

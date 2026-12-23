@@ -230,8 +230,9 @@ pub fn new_save(w: &mut World, map: i32, chosen: i32) {
 /// The world set up for a session (enter.rs:369-387): the world (enter.rs:416-425: the light at a session's start, the
 /// chunks' state for a session, the collision reset, the light on Harry's chest at full strength, no world objects), no
 /// character model but Harry's, nothing in his hand and nothing hidden there (Version 1's free_held_item: the last
-/// session's item and a script's hiding of it gone; the session's start puts its weapon back), Harry's model asked for and set up and his bones from his animation file, the
-/// flashlight as the save has it, and Harry built from the save.
+/// session's item and a script's hiding of it gone; the session's start puts its weapon back), Harry's model asked for,
+/// with it the models of all he can hold (`items::held::read_models`), and set up and his bones from his animation file,
+/// the flashlight as the save has it, and Harry built from the save.
 pub fn init_world(w: &mut World, s: &mut Services<'_>) {
     w.map.entering = Entering::default();
     w.light = WorldLight::start(&w.data.tables3d.light.fog_curve);
@@ -245,6 +246,7 @@ pub fn init_world(w: &mut World, s: &mut Services<'_>) {
     chars::free_models(w, s);
     items::held::free(w);
     chars::load_model(w, s, chars::HARRY);
+    items::held::read_models(w, s);
     chars::finish_loads(w, s);
     if let Some(file) = w.chars.models.kind(chars::HARRY).and_then(|m| m.anim_file.clone()) {
         anim::init_bones(&file, &mut w.harry.bones);

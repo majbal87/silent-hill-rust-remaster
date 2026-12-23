@@ -173,16 +173,24 @@ pub(crate) fn steps_of(world: &Transform) -> [i32; 12] {
     n
 }
 
+/// The still placements' folder under the records'.
+pub(super) const PLACEMENTS: &str = "grounding-objects";
+
 /// The file of mesh `mesh`'s placement at `world` under the records' folder `records`
 /// (`grounding-objects/<its name>@<its place's numbers, hashed>.bin`).
 pub fn placement_file(records: &Path, mesh: &str, world: &Transform) -> PathBuf {
+    records.join(PLACEMENTS).join(placement_name(mesh, world))
+}
+
+/// That file's name.
+pub(super) fn placement_name(mesh: &str, world: &Transform) -> String {
     let name = mesh.rsplit('/').next().unwrap_or(mesh);
     // (FNV-1a over the name and the numbers: the same on every machine and every build.)
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in mesh.bytes().chain(steps_of(world).iter().flat_map(|v| v.to_le_bytes())) {
         h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
     }
-    records.join("grounding-objects").join(format!("{name}@{h:016x}.bin"))
+    format!("{name}@{h:016x}.bin")
 }
 
 /// A placement's grounding written (compressed) to `path`, with its mesh's name and place to check it by.
@@ -223,19 +231,22 @@ pub fn write_placement(path: &Path, mesh: &str, world: &Transform, p: &Placement
 
 /// A placement's grounding read from `path` (none: no file, not this bake's, or another placement's).
 pub fn read_placement(path: &Path, mesh: &str, world: &Transform) -> Option<PlacementGround> {
+    read_stored(path).filter(|(name, at, _)| name == mesh && *at == steps_of(world)).map(|(_, _, p)| p)
+}
+
+/// The placement in the file `path`: its mesh, its place (`steps_of`) and its grounding (none: no file, or not this
+/// bake's).
+pub(super) fn read_stored(path: &Path) -> Option<(String, [i32; 12], PlacementGround)> {
     let file = std::fs::read(path).ok()?;
     let raw = zstd::decode_all(file.strip_prefix(&MAGIC[..])?).ok()?;
     // (Read in order; each part by its length.)
     let mut out = PlacementGround::default();
     let mut read = Reader { raw: &raw, at: 0 };
     let n = read.word()? as usize;
-    if read.bytes(n)? != mesh.as_bytes() {
-        return None;
-    }
-    for v in steps_of(world) {
-        if read.word()? as i32 != v {
-            return None;
-        }
+    let mesh = String::from_utf8(read.bytes(n)?.to_vec()).ok()?;
+    let mut at = [0; 12];
+    for v in &mut at {
+        *v = read.word()? as i32;
     }
     for _ in 0..read.word()? {
         let size = [read.word()?, read.word()?];
@@ -252,7 +263,7 @@ pub fn read_placement(path: &Path, mesh: &str, world: &Transform) -> Option<Plac
         let n = ((size[0] + 2 * GUTTER) * (size[1] + 2 * GUTTER) * 2) as usize;
         out.rooms.push(RoomTake { room, face, quad, corners, size, take: read.bytes(n)?.to_vec() });
     }
-    Some(out)
+    Some((mesh, at, out))
 }
 
 struct Reader<'a> {

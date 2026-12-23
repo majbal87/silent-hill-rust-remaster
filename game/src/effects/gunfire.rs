@@ -242,7 +242,7 @@ pub fn hand_over_flash(w: &World, i: usize, flash: &Flash, scene: &mut scene::Fr
             let turned = maths::rotate(&m, [side, 0, along]);
             scene::place_from_4096ths(std::array::from_fn(|k| flash.at[k].wrapping_add(turned[k])))
         });
-        let id = Id::of(ids::GUNFIRE_FLASH, (i as u64) * 6 + blade as u64);
+        let id = Id::of(ids::GUNFIRE_FLASH, w.effects.slots.drawn_as(i) * 6 + blade as u64);
         scene.hand_item(scene::Item { light: Some("gunfire"), ..item(id, Shape::Decal { corners, places }, GUNFIRE, colour, Blend::Add) });
     }
 }
@@ -259,7 +259,7 @@ pub fn hand_over_smoke(w: &World, f: &Frame, i: usize, puff: &Smoke, scene: &mut
     let v = puff.row as f32 * 32.0 + 160.0;
     let places = [[224.0, v], [255.0, v], [224.0, v + 31.0], [255.0, v + 31.0]];
     let shape = Shape::Sprite { place: scene::place_from_4096ths(puff.at), size: [side, side], places, from_corner: false };
-    let id = |pass: u64| Id::of(ids::GUNFIRE_SMOKE, (i as u64) * 2 + pass);
+    let id = |pass: u64| Id::of(ids::GUNFIRE_SMOKE, w.effects.slots.drawn_as(i) * 2 + pass);
     let light = &w.light;
     if !dark(w) {
         let depth = view_depth(f, puff.at);

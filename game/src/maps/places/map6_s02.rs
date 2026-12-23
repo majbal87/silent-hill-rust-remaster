@@ -52,7 +52,9 @@ const BY_THE_LAMP: i32 = 407;
 const BY_THE_LAMP_DONE: i32 = 408;
 const ALESSA_SEEN: i32 = 410;
 const LIGHTHOUSE_CHECK: i32 = 1025;
-/// The camera jumped this frame (412: the beam's blur starts again).
+/// The camera jumped this frame (412: the beam's blur starts again). For the jump's own pictures only: Alessa's scene and
+/// the stone's clear it, and so does the place's entry (a save made by a build before 1.5.1 may hold it: the original's
+/// stone's scene never cleared it, and the beam had no trail from then on).
 const CAMERA_CUT: i32 = 412;
 /// The Channeling Stone used at the four other places (456-459), and so all of them (469: the UFO ending); used here
 /// (460); its scene begun (417).
@@ -663,6 +665,11 @@ fn channeling_stone(w: &mut World, s: &mut Services<'_>) {
             }
         }
         10 => {
+            // The camera is back on its track on this step's first frame, the jump step 9 told of; over on the next.
+            if w.states.play_step_data[0] != 0 {
+                clear_flag(w, CAMERA_CUT);
+            }
+            w.states.play_step_data[0] = 1;
             if st(w).lights_time > q12(8.0) {
                 script::set_step(w, if flag(w, STONE_EVERYWHERE) { 12 } else { 11 });
             }
@@ -856,7 +863,7 @@ fn hand_over(w: &World, scene: &mut engine::scene::Frame) {
 // ---- World objects ----------------------------------------------------------------------------------------------------
 
 /// The place's objects: the save point at the stairs' foot; the stairs, the beam and the scene's marker reset; no light
-/// on a bone; the lights set (presets 4 and 4); the place visited.
+/// on a bone; the lights set (presets 4 and 4); no camera jump left from before; the place visited.
 pub fn init_world_objects(w: &mut World, _s: &mut Services<'_>) {
     let save_point_model = map::set_model_name(w, SAVE_POINT);
     let state = st(w);
@@ -869,6 +876,7 @@ pub fn init_world_objects(w: &mut World, _s: &mut Services<'_>) {
     w.environment.attachment.turn_bone = None;
     w.environment.flare_off = true;
     environment::set_presets(w, 4, 4);
+    clear_flag(w, CAMERA_CUT);
     set_flag(w, VISITED);
 }
 
@@ -944,6 +952,57 @@ mod tests {
     fn the_cells() {
         assert_eq!(cell(0, 0, 1), 256);
         assert_eq!(cell(15, 15, 7), 7 * 256 + 255);
+    }
+
+    /// The place, the beam on.
+    fn lamp_room() -> World {
+        let mut w = crate::chars::testing::world(crate::chars::testing::data());
+        w.map.name = NAME.into();
+        w.harry.bones.fit(HEAD + 1);
+        w.clock.delta_time_raw = 136;
+        w
+    }
+
+    /// Whether the beam lays the last picture this step (its trail), not the new one over itself.
+    fn leaves_a_trail(w: &mut World) -> bool {
+        w.clock.ticks += 1;
+        beam_step(w);
+        !w.effects.trail.expect("the beam's trail asked").3
+    }
+
+    /// The stone's scene, from Harry looking at the lights (step 9) to its end: the beam has no trail on the last picture
+    /// of that look and on the first of the camera back on the track (the jump), and has it on every one after.
+    #[test]
+    fn the_beam_has_its_trail_again_after_the_stone() {
+        crate::chars::testing::with_services(std::path::Path::new("/nonexistent"), |s| {
+            let mut w = lamp_room();
+            w.track.time = -1;
+            crate::set_play_state(&mut w, PlayState::EventCall);
+            crate::set_play_step(&mut w, 9);
+            let mut trail = Vec::new();
+            while !flag(&w, STONE_USED_HERE) && trail.len() < 1000 {
+                let before = step(&w);
+                channeling_stone(&mut w, s);
+                trail.push((before, leaves_a_trail(&mut w)));
+            }
+            assert!(flag(&w, STONE_USED_HERE), "the scene ended");
+            let look = trail.iter().filter(|t| t.0 == 9).count();
+            let without: Vec<usize> = trail.iter().enumerate().filter(|(_, t)| !t.1).map(|(i, _)| i).collect();
+            assert_eq!(without, [look - 1, look]);
+            assert!(!flag(&w, CAMERA_CUT), "nothing of the jump stays in the save");
+        });
+    }
+
+    /// A save made after the stone's scene by a build that left the jump's flag in it: the trail is back as the place is
+    /// entered.
+    #[test]
+    fn a_save_with_the_jump_left_in_it_comes_right() {
+        crate::chars::testing::with_services(std::path::Path::new("/nonexistent"), |s| {
+            let mut w = lamp_room();
+            set_flag(&mut w, CAMERA_CUT);
+            init_world_objects(&mut w, s);
+            assert!(leaves_a_trail(&mut w));
+        });
     }
 
     /// The lights' going-out times are in order of the file's table.

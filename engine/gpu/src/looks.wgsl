@@ -9,7 +9,8 @@
 // What each changes, and only that (looks.rs):
 // - Lighting: a surface's colour worked at each pixel by the game's own formula (`game_shade`) from the pixel's own
 //   place and facing, instead of at the corners and spread across the face; a character's by its own rule
-//   (`character_light`: the light worked at the part's middle, as the game does, by the pixel's own facing). The fog
+//   (`character_light`: the light worked at the part's middle, as the game does, by the pixel's own facing; across a
+//   joint each corner's own part's: `SeenLooks::apart`). The fog
 //   stays the corners' (the game's, spread as the game spread it). Its own behaviour, each the game's own until SH
 //   Studio sets it (`looks.lighting`): the pool eased into its brightest (`eased_hold`), the lamp's beam alone
 //   (`around_smooth` left out), the lamp's light held the soft way (`soft_light`: no hold in a line). The part of the
@@ -131,10 +132,11 @@ struct SeenLooks {
     @location(4) @interpolate(linear) fog: vec2<f32>,
     @location(5) @interpolate(linear) base: vec3<f32>,
     @location(6) @interpolate(linear) over_base: f32,
-    // The pixel's place in the world, its facing (xyz one long, w the game's own length) and its corners' own shade.
+    // The pixel's place in the world, its facing (xyz one long, w the game's own length) and its corners' own shade (w:
+    // `apart`'s share of the ambient light).
     @location(7) world: vec3<f32>,
     @location(8) normal: vec4<f32>,
-    @location(9) shade: vec3<f32>,
+    @location(9) shade: vec4<f32>,
     // Its place in the grounding's atlas, and the atlas's layer (below 0: none).
     @location(10) ground: vec2<f32>,
     @location(11) @interpolate(flat) ground_layer: i32,
@@ -143,6 +145,11 @@ struct SeenLooks {
     @location(13) @interpolate(flat) steady: u32,
     // (scene.wgsl `Seen`'s: its face's time in Version 1's order, `IN_ORDER`.)
     @location(14) @interpolate(flat) order: f32,
+    // A character's face stitched across a joint: how far the light of the part each corner belongs to is from the
+    // light of the part drawn (`PartLight`: xyz its row, w what it lights all round), by the frame's light and by the
+    // second. All 0 at the part's own corners, so a face with no shared corner is lit exactly by its part's light.
+    @location(15) apart: vec4<f32>,
+    @location(16) second_apart: vec4<f32>,
 };
 
 // A mesh's corner: `vs_mesh`'s, and the corner's place, facing and shade for the pixel's own light.
@@ -162,14 +169,34 @@ fn vs_mesh_looks(corner: Corner, @builtin(instance_index) instance: u32, @builti
     out.base = seen.base;
     out.over_base = seen.over_base;
     let placed_at = placed(corner, draw);
-    out.world = placed_at.world;
+    out.world = drawn_at(corner, draw, placed_at.world);
     let n = length(placed_at.normal);
     out.normal = vec4<f32>(select(vec3<f32>(0.0), placed_at.normal / n, n > 0.0), n);
-    out.shade = floor(corner.shade.rgb * 255.0 + 0.5);
+    out.shade = vec4<f32>(floor(corner.shade.rgb * 255.0 + 0.5), 0.0);
+    if LIGHTING && draw.texels.w == CHARACTER {
+        let own = corner_centre(corner, draw);
+        let drawn = part_centre(draw);
+        if any(own != drawn) {
+            out.apart = apart(frame_light(own), frame_light(drawn));
+            out.shade.w = view.game_light.x * (part_fade(own) - part_fade(drawn));
+            if lamp_on() && second_on() {
+                out.second_apart = apart(second_character(own), second_character(drawn));
+            }
+        }
+    }
     if IN_ORDER {
         out.order = face_order(instance, number);
     }
     let own = look_draws[instance];
+    // (The corners of the part the lamp sits on keep its rule, `looked`, on the faces of the parts stitched to it too:
+    // Harry's neck where it meets his torso. Else his collar glows from behind, as his shoulders did.)
+    if LIGHTING && (own.y & BEARER) != 0u && draw.texels.w == CHARACTER && light_kind() == 1u && draw.bones.w == 1u && draw.bones.z == 1u {
+        if f32(corner.bone) == looks.lighting.z && f32(draw.bones.y) != looks.lighting.z {
+            let shone = shone_side(placed_at.normal);
+            out.lit = min(seen.lit, seen.base) + max(seen.lit - seen.base, vec3<f32>(0.0)) * shone;
+            out.over_base = seen.over_base * shone;
+        }
+    }
     out.ground_layer = -1;
     if own.x != NO_PLACES {
         let g = ground_places[own.x + number];
@@ -181,6 +208,23 @@ fn vs_mesh_looks(corner: Corner, @builtin(instance_index) instance: u32, @builti
 
 // ---- Lighting: the game's formula at the pixel ----
 
+// The frame's light for the part of a character whose middle is at `centre`: the lamp's, or the game's formula's.
+fn frame_light(centre: vec3<f32>) -> PartLight {
+    if lamp_on() {
+        return character_lamp(centre);
+    }
+    return character_light(centre);
+}
+
+// How far a part's light is from the light of the part drawn (`SeenLooks::apart`), and that light moved so far.
+fn apart(own: PartLight, drawn: PartLight) -> vec4<f32> {
+    return vec4<f32>(own.row - drawn.row, own.round - drawn.round);
+}
+
+fn moved(drawn: PartLight, by: vec4<f32>) -> PartLight {
+    return PartLight(drawn.row + by.xyz, drawn.round + by.w);
+}
+
 struct PixelLight {
     lit: vec3<f32>,
     base: vec3<f32>,
@@ -189,7 +233,7 @@ struct PixelLight {
 
 // `game_corner`'s colour worked at the pixel (a surface or a character), with the corners' fog.
 fn pixel_light(s: SeenLooks, draw: Draw) -> PixelLight {
-    let base = draw.colour.rgb * s.shade;
+    let base = draw.colour.rgb * s.shade.rgb;
     let normal = select(vec3<f32>(0.0), normalize(s.normal.xyz) * s.normal.w, dot(s.normal.xyz, s.normal.xyz) > 0.0);
     var lit = base;
     var unlit = base;
@@ -224,16 +268,15 @@ fn pixel_light(s: SeenLooks, draw: Draw) -> PixelLight {
         lit = lit * select(1.0 - f, 1.0 - over, sums);
         unlit = unlit * select(1.0 - f, 1.0 - over, sums);
     } else {
+        // (The part's light is the same all over the part; on a face stitched across a joint each corner's is its own
+        // part's (scene.wgsl `corner_centre`), spread across the face as the game spreads its corners' light.)
         let centre = part_centre(draw);
-        var light = character_light(normal, centre);
-        if lamp_on() {
-            light = character_lamp(normal, centre);
-            if second_on() {
-                light = light + second_character(normal, centre);
-            }
+        var light = part_lit(normal, moved(frame_light(centre), s.apart));
+        if lamp_on() && second_on() {
+            light = light + part_lit(normal, moved(second_character(centre), s.second_apart));
         }
         lit = base * view.tint.rgb * light;
-        let alone = view.game_light.x * part_fade(centre);
+        let alone = view.game_light.x * part_fade(centre) + s.shade.w;
         unlit = base * view.tint.rgb * min(light, alone);
         over_base = max(light - alone, 0.0) * 128.0;
     }
@@ -477,7 +520,7 @@ fn lamp_dark(shade: f32) -> f32 {
 // `character_light` by the lamp: the game's rule for a point light (the light worked once at the part's middle, facing
 // it, halved and held, a quarter of it whichever way the part faces, the rest by the way to the light), with the
 // lamp's light at the middle.
-fn character_lamp(normal: vec3<f32>, centre: vec3<f32>) -> f32 {
+fn character_lamp(centre: vec3<f32>) -> PartLight {
     let fade = part_fade(centre);
     let ambient = view.game_light.x * fade;
     let o = centre - view.light_place.xyz;
@@ -486,7 +529,7 @@ fn character_lamp(normal: vec3<f32>, centre: vec3<f32>) -> f32 {
     let d = length(o);
     let way = select(vec3<f32>(0.0), -o / d, d > 0.0);
     let row = clamp(way * (strength - around) / 128.0, vec3<f32>(-1.4), vec3<f32>(1.4));
-    return ambient + around / 128.0 * fade + 2.0 * max(dot(normal, row), 0.0);
+    return PartLight(row, ambient + around / 128.0 * fade);
 }
 
 // ---- A second light: one a scene places beside the frame's own, taken by the lamp ----
@@ -525,7 +568,7 @@ fn second_shade(world: vec3<f32>, normal: vec3<f32>) -> f32 {
 }
 
 // A character part's light from the second light (`character_lamp`'s rule, without the ambient light it already has).
-fn second_character(normal: vec3<f32>, centre: vec3<f32>) -> f32 {
+fn second_character(centre: vec3<f32>) -> PartLight {
     let fade = part_fade(centre);
     let o = centre - looks.second.xyz;
     let strength = min(second_formula(o, 1.0) * 64.0, floor(view.game_light.y * 128.0)) * fade;
@@ -533,7 +576,7 @@ fn second_character(normal: vec3<f32>, centre: vec3<f32>) -> f32 {
     let d = length(o);
     let way = select(vec3<f32>(0.0), -o / d, d > 0.0);
     let row = clamp(way * (strength - around) / 128.0, vec3<f32>(-1.4), vec3<f32>(1.4));
-    return around / 128.0 * fade + 2.0 * max(dot(normal, row), 0.0);
+    return PartLight(row, around / 128.0 * fade);
 }
 
 // ---- Shadows: how much of the frame's point light reaches the pixel ----
@@ -946,6 +989,12 @@ fn bounced(open: f32) -> f32 {
 
 // ---- The pixel ----
 
+// How much of the lamp's light the part it sits on takes facing `normal` (`looked`): by how squarely that is the way
+// the lamp shines, none on the side away from it.
+fn shone_side(normal: vec3<f32>) -> f32 {
+    return select(0.0, max(dot(normalize(normal), view.light_direction.xyz), 0.0), dot(normal, normal) > 0.0);
+}
+
 // The seen corner as the pixel's colour takes it, with its colour worked at the pixel (`LIGHTING`), its light's share
 // taken by the shadow (`SHADOWS`) and its ambient light's share by the grounding (`GROUNDING`): what scene.wgsl's
 // pixel stage reads (`colour_of`, `lights_of`) is then the look's.
@@ -987,7 +1036,7 @@ fn looked_as(s: SeenLooks, as_lit: bool) -> Seen {
         // shoulders glow as if lit from inside him. The part the lamp sits on takes the lamp's light only on the side
         // the lamp shines to, by how squarely it faces that way; every other part of him is the game's own.)
         if LIGHTING && bearer && how == CHARACTER && light_kind() == 1u && draw.bones.w == 1u && f32(draw.bones.y) == looks.lighting.z {
-            let shone = select(0.0, max(dot(normalize(s.normal.xyz), view.light_direction.xyz), 0.0), dot(s.normal.xyz, s.normal.xyz) > 0.0);
+            let shone = shone_side(s.normal.xyz);
             seen.lit = min(s.lit, s.base) + max(s.lit - s.base, vec3<f32>(0.0)) * shone;
             seen.over_base = s.over_base * shone;
         }
@@ -1193,7 +1242,7 @@ fn fs_blend_hdr_looks(s: SeenLooks) -> LitBlended {
     }
     var out: LitBlended;
     out.scene = vec4<f32>(c, 0.0);
-    out.over = vec4<f32>(o, 0.0);
+    out.over = over_add(seen.draw, c, o);
     out.layer = vec4<f32>(select(vec3<f32>(0.0), c, light_layer(seen.draw)), l.layer.a);
     out.lit = vec4<f32>(0.0);
     return out;

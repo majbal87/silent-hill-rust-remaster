@@ -24,7 +24,7 @@ pub use presets::{
     Attachment, BRIGHTNESS_ON, DARK, Environment, FLASH_PRESET, FLASHLIGHT_ALLOWED, FLASHLIGHT_OFF, LENS_FLARE_ON, Lighting,
     Transition, USE_LIGHTER, blend, progress,
 };
-pub use view::{LOGICAL_SCREEN, Projection, Seen, View, held_depth, projection_scale};
+pub use view::{LOGICAL_SCREEN, Projection, RETURNED_PARTS, Seen, View, held_depth, projection_scale, returned_depth};
 pub use weather::Weather;
 
 use crate::World;

@@ -329,6 +329,19 @@ fn set_up(w: &mut World, s: &mut Services<'_>) {
 /// The skip's set-up, scene step 8: every character removed; the boss's track and its model, the Incubus (place 2, its
 /// track at 670) or the Incubator (place 4, its track at 68, on its fight form); only its track and Harry's on; the beams'
 /// scene of the fight (none with the vial, else 6); the fade in. False while its model is not in.
+/// The last fight's and the endings' effects' picture files (ELAST, ELAST2, EF1, ELAST3: the game's file numbers).
+const EFFECT_PICTURE_FILES: [u32; 4] = [1834, 1835, 1833, 1836];
+
+/// The effects' pictures read where Version 1 reads them (`load_effect_textures`: as the boss is placed, and at step 29
+/// of Dahlia's scene), for the drawing, which alone holds them in ours: on the card long before the fight's flashes and
+/// the endings' sprites name them. Version 1 reads them through its queue into the console's picture memory and waits
+/// for it as the boss is placed; nothing of ours reads that memory, so the game's queue and steps stay as they were.
+fn read_effect_pictures(w: &World, s: &mut Services<'_>) {
+    for file in EFFECT_PICTURE_FILES {
+        crate::files::read_for_drawing(w, s.loads, file);
+    }
+}
+
 fn place_boss(w: &mut World, s: &mut Services<'_>) -> bool {
     for who in 0..6 {
         remove_character(w, who);
@@ -346,6 +359,7 @@ fn place_boss(w: &mut World, s: &mut Services<'_>) -> bool {
     } else if w.files.length() != 0 {
         return false;
     }
+    read_effect_pictures(w, s);
     let scene = sc(w);
     scene.move_baby = false;
     scene.show_nu = false;
@@ -565,6 +579,7 @@ fn dahlia_scene(w: &mut World, s: &mut Services<'_>) {
             29 | 30 => {
                 if st == 29 {
                     sc(w).move_arsia = false;
+                    read_effect_pictures(w, s);
                     next(w);
                 }
                 events::wait(w, q12(4.0), false);
