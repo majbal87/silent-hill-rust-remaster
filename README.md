@@ -5,6 +5,8 @@
 This is the original Silent Hill (PlayStation, 1999) as a native Mac app, rewritten in Rust. It isn't an emulator. The
 game runs natively, and its 3D is drawn by a new engine written for this app.
 
+I tried to make the game I remembered, not the one I actually had.
+
 ## Download and play
 
 ### [Download the app: Silent Hill Rust Remaster 1.5.1 (.dmg)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1.dmg)
@@ -32,15 +34,19 @@ older versions' source stays on the [Releases page](https://github.com/majbal87/
 
 ## Watch it
 
-If you'd like to see it before downloading, you can [watch the Remaster on YouTube](https://www.youtube.com/watch?v=xMH4Nec44WY).
+Please see the features that have been added, with the original and the Remaster side by side.
 
-**Version 1.5: the new features**
+**The features: Original vs. Remaster (1.5.1)**
 
-[![Silent Hill Rust Remaster 1.5 on video](https://img.youtube.com/vi/xMH4Nec44WY/maxresdefault.jpg)](https://www.youtube.com/watch?v=xMH4Nec44WY)
+[![Silent Hill Rust Remaster 1.5.1 on video, Original vs. Remaster](https://img.youtube.com/vi/2Pz9yDOB_Jo/maxresdefault.jpg)](https://www.youtube.com/watch?v=2Pz9yDOB_Jo)
 
-**The earlier video, from before 1.5**
+**The Quiet Fire trailer**
 
-[![Silent Hill Rust Remaster on video, the earlier video](https://img.youtube.com/vi/WkL1p0RmMbk/maxresdefault.jpg)](https://www.youtube.com/watch?v=WkL1p0RmMbk)
+[![Silent Hill Rust Remaster, the Quiet Fire trailer](https://img.youtube.com/vi/HwTphABOt6I/maxresdefault.jpg)](https://www.youtube.com/watch?v=HwTphABOt6I)
+
+**The original video, the first one I posted**
+
+[![Silent Hill Rust Remaster on video, the first one I posted](https://img.youtube.com/vi/WkL1p0RmMbk/maxresdefault.jpg)](https://www.youtube.com/watch?v=WkL1p0RmMbk)
 
 ## Features and enhancement touches
 
@@ -69,9 +75,12 @@ to 240).
 
 ## The story
 
-This started in October. I just wanted to play Silent Hill again, as good as I remembered it. The first versions
-turned the decompilation's C into Rust and added a few features on top, but underneath, the game still ran on a
-modelled PlayStation. In the end it was a fancy emulation, and I wasn't satisfied with that.
+This started in October. I just wanted to play Silent Hill again, as good as I remembered it. It turns out part of what
+I remembered was the old CRT. It hid a lot: the low resolution, the low frame rate, the shaky 3D. On a modern OLED
+screen you see all of it. The blacks look grey, the loading is slow, and there's no menu to go back to the title.
+
+The first versions turned the decompilation's C into Rust and added a few features on top, but underneath, the game
+still ran on a modelled PlayStation. In the end it was a fancy emulation, and I wasn't satisfied with that.
 
 So it grew from playing a game into remastering one and fine-tuning it. The heavy work was in November. I started over
 to make it fully native and tried different ways of porting it until one really worked. That gave it a real 3D engine
