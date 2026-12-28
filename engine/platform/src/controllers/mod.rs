@@ -44,6 +44,8 @@ pub mod rumble;
 
 #[cfg(target_os = "macos")]
 pub mod mac;
+#[cfg(windows)]
+pub mod win;
 
 use engine::controller::{Buttons, PadFrame, Stick, TriggerFeel};
 

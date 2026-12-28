@@ -305,10 +305,19 @@ pub(super) fn band(w: &mut World, services: &mut Services<'_>, page: &[Draw]) {
         }
     };
     draw_hint(w, services, &mut links, true);
-    let n = format!("{}/{count}", chosen + 1).into_bytes();
-    let x = COUNT_END - brightness_rows::width(w, &n);
-    write(w, services, x, count_y, &n, LIGHT_GREY);
+    let x = count_left(w, chosen, count);
+    write(w, services, x, count_y, &count_text(chosen, count), LIGHT_GREY);
     links.flush(services);
+}
+
+/// "n/N": the chosen row's number and how many there are.
+fn count_text(chosen: usize, count: usize) -> Vec<u8> {
+    format!("{}/{count}", chosen + 1).into_bytes()
+}
+
+/// Where "n/N" starts on the band: it ends at `COUNT_END`.
+pub(super) fn count_left(w: &World, chosen: usize, count: usize) -> i32 {
+    COUNT_END - brightness_rows::width(w, &count_text(chosen, count))
 }
 
 /// The row of a game's list whose text's top is `top`, as the list drew it this step (its text, its setting's arrows,

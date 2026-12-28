@@ -6,8 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 # The engine's loop and the computer it runs on: the screen's clock, the window, and (Part 5) the controllers. The loop
-# itself is plain logic with no window, so it tests headless; the Mac's screen clock and window are built here but run
-# only by the app. The engine never depends on the game: the app hands the game's step in.
+# itself is plain logic with no window, so it tests headless; each system's screen clock and window (the Mac's, Windows')
+# are built here but run only by the app. The engine never depends on the game: the app hands the game's step in.
 [lib]
 name = "platform"
 
@@ -20,6 +20,7 @@ objc2 = { version = "0.6.2", features = ["exception"] }
 block2 = "0.6.2"
 cpal = "0.15"
 hidapi = "2.6"
+libc.workspace = true
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSObjCRuntime", "NSRunLoop", "NSString"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CFCGTypes", "CFDate"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLDevice", "MTLDrawable", "MTLPixelFormat"] }
@@ -33,3 +34,40 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
     "CAMetalDisplayLink",
     "CAMetalLayer",
 ] }
+
+[target.'cfg(windows)'.dependencies]
+engine-gamepads = { path = "../gamepads" }
+hidapi = "2.6"
+windows = { version = "0.58", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Security",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# (A pad made of nothing, for the checks of the controllers on a PC without one.)
+[target.'cfg(windows)'.dev-dependencies]
+engine-gamepads = { path = "../gamepads", features = ["stand-in"] }

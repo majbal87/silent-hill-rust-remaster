@@ -1,13 +1,18 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The window: the engine's loop on the screen's own clock (platform::mac::run_window), the renderer drawing into the
-//! window's layer (into the drawables the display link hands out), the sound device fed each step's commands, the controllers and the keyboard
-//! read through the Game Controller framework (platform::controllers::mac), the game's motors after each step handed
+//! The window: the engine's loop on the screen's own clock, the renderer drawing into the window's pictures, the sound
+//! device fed each step's commands, the controllers and the keyboard read, the game's motors after each step handed
 //! back to them as rumble (tuned by the settings' `rumble.*` keys) with the owner's controller feel (its `feel.*`
 //! keys, feel.rs): each motor's vibration, R2, the sounds' touches, and the sounds the controller plays too (the sound
 //! device hands them to the controller's player). Wired here; it opens a window, plays sound and
 //! rumbles, so it runs only when the owner starts the app.
+//!
+//! What is the same on every system is here; what is one system's own is in `window/mac.rs` (the window's Metal layer and
+//! the display link's drawables, the Game Controller framework, the Mac's store of made programs, the app menu) and
+//! `window/windows.rs` (the chain of pictures through Direct3D 12 or Vulkan, the reader of the controllers): each has the same
+//! parts (`Place`, `Chain`, `Taken`, `Room`, `Parts`, `run` and the few functions called as `system::`), so one missing
+//! does not build.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -15,20 +20,31 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine::controller::TriggerFeel;
 use engine::pace::GAME_FRAME;
 use engine::save_files::Saves;
+use engine::window::COMPUTER;
 use gpu::again::{Again, Way};
 use gpu::{Gpu, Output, Renderer};
-use metal::foreign_types::ForeignTypeRef as _;
-use platform::controllers::mac::{GameControllers, available};
 use platform::controllers::RumbleTuning;
 use platform::controllers::feel::Hand;
-use platform::mac::{LayerDraw, Parts, WindowOptions, run_window};
-use platform::{Controllers, Draw, Game, GameFrame, NoControllers, Picture, Stepped};
+use platform::{Draw, Game, GameFrame, Picture, Stepped, WindowOptions};
 
 use crate::feel::{Feel, Steps};
 use crate::play::{Play, Shared2d, SoundOut};
+
+#[cfg(target_os = "macos")]
+#[path = "window/mac.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "window/windows.rs"]
+mod system;
+
+#[cfg(target_os = "macos")]
+pub use system::opening;
+#[cfg(windows)]
+pub use system::play;
+pub use system::run;
+use system::{Chain, Parts, Place, Room};
 
 /// The room a step's sound commands get before they play (the hand-over to the device's thread). Ours, a first
 /// value, to be measured with the line-up of the game's frame 0 and the device's first sample.
@@ -42,40 +58,13 @@ pub struct Options {
     pub deadline: Option<Duration>,
 }
 
-/// The game's window. For a start of the app's own (`own`: no records given; the disc given, `disc`, or not) a game
-/// whose tables do not read never ends the app without a word: the first open's window says it and prepares the game
-/// again from the disc (first_open.rs: the disc given read without asking, else chosen); any other start ends with the
-/// reason.
-pub fn run(o: Options, own: bool, disc: Option<PathBuf>) -> Result<(), String> {
-    let app_dir = o.app_dir.clone();
-    // (A start given its disc, the Efficient game's, never asks for saves: first_open.rs. So it offers no Bring Saves….)
-    let asks_saves = disc.is_none();
-    platform::menu::name_app(crate::APP_NAME);
-    let (options, make) = match opening(o.clone()) {
-        Ok(opened) => opened,
-        Err(e) if own => {
-            eprintln!("[app] {e}: the first open's window prepares the game again");
-            return crate::first_open::run(o, Some(e), disc);
-        }
-        Err(e) => return Err(e),
-    };
-    crate::first_open::game_opens();
-    // The app menu's Bring Saves… (first_open.rs) and Uninstall (uninstall.rs), added as the window opens (the app's menu
-    // made by then).
-    let make = platform::mac::make(move |window, layer, asks| {
-        if asks_saves {
-            crate::first_open::add_to_menu(app_dir.clone());
-        }
-        crate::uninstall::add_to_menu(app_dir);
-        make(window, layer, asks)
-    });
-    run_window(options, make).map_err(|e| e.to_string())
-}
+/// The make of the window's parts once the window exists, where it is told (`Place`). An error: the game cannot run in
+/// it (Windows; the Mac's goes on with no drawing, `system::no_drawing`).
+type Build = Box<dyn FnOnce(Place, Rc<platform::WindowAsks>) -> Result<Parts, String>>;
 
 /// The window's options and the make of its parts, from the app folder's settings and the records (the game's tables
-/// read here, before the window opens, so a bad folder never opens one). The first open (first_open.rs) takes them
-/// once the game is prepared.
-pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), String> {
+/// read here, before the window opens, so a bad folder never opens one). The system's side takes them (`run`).
+fn opened(o: Options) -> Result<(WindowOptions, Build), String> {
     let settings_path = o.app_dir.join("settings.txt");
     let settings = crate::inside::settings(&settings_path);
     let flames = gpu::Flames::from_settings(&settings);
@@ -115,9 +104,11 @@ pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), Strin
         most_pictures: play.as_ref().and_then(Play::most_pictures),
         // The readout's bars beside the picture, where its row is on from the start (`side_bars`).
         side_bars: play.as_ref().is_some_and(side_bars),
+        // The wide picture's sides, where the Widescreen row is on from the start (`wide`).
+        wide: play.as_ref().is_some_and(wide),
         deadline: o.deadline,
     };
-    let make = platform::mac::make(move |window, layer, asks| {
+    let build: Build = Box::new(move |place: Place, asks: Rc<platform::WindowAsks>| {
         let mut play = play.take().expect("the window opens once");
         // The X note: Continue after a load, hold X to skip (the window only).
         play.x_note.on = true;
@@ -134,7 +125,6 @@ pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), Strin
                 play.sound = SoundOut::Off;
             }
         }
-        let layer_ptr = std::ptr::from_ref(layer).cast_mut().cast::<std::ffi::c_void>();
         // The renderer made on a thread of its own, HDR's drawing with it when the player's HDR is in use; the window
         // shows black and holds the game at its first step until then (`Opening`).
         let (hdr_in_use, first_looks) = {
@@ -142,18 +132,17 @@ pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), Strin
             let p = two.picture;
             (two.hdr.in_use(two.black_level.on), looks_file.in_game(p.lighting, p.light_way, p.grounding.then_some(p.ground_way)))
         };
-        let view = platform::mac::view_of(window);
+        let room = place.room();
         // What the window tells the drawing: the side bars it holds, its screen's pixels to a point (the readout).
         let asks_for_draw = asks.clone();
         // The window's other sizes in pixels: the full screen's (the screen's own) and the window's (the settings', which
         // it opened with and leaves full screen to), for the programs kept made across that switch
         // (`Renderer::set_other_sizes`).
         let other_sizes: Vec<[u32; 2]> = {
-            let scale = window.scale_factor();
-            let full = window.current_monitor().map(|m| [m.size().width, m.size().height]);
+            let (scale, full) = (place.scale, place.screen);
             full.into_iter().chain([[(width * scale).round() as u32, (height * scale).round() as u32]]).collect()
         };
-        let draw: Box<dyn LayerDraw> = match Opening::new(layer_ptr, &data, play.two.clone(), hdr_in_use, first_looks) {
+        let draw: Box<system::ScreenDraw> = match Opening::new(place, &data, play.two.clone(), hdr_in_use, first_looks) {
             Ok((mut opening, reader, sight)) => {
                 // The drawing reads what it draws of every file the game reads.
                 if let Some(reader) = reader {
@@ -169,7 +158,7 @@ pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), Strin
                     d.looks_file = looks_file;
                     // (The looks' pipelines made aside: switching the Lighting row never stops the picture.)
                     d.renderer.set_looks_aside(true);
-                    d.hdr = Some(WindowHdr { view, layer: layer_ptr, looks, shown: None, new_looks: false, said: None });
+                    d.hdr = Some(WindowHdr { room, looks, shown: None, new_looks: false, said: None });
                     d.renderer.set_other_sizes(&other_sizes);
                     d.asks = Some(asks_for_draw);
                 }));
@@ -177,22 +166,19 @@ pub fn opening(o: Options) -> Result<(WindowOptions, platform::mac::Make), Strin
             }
             Err(e) => {
                 eprintln!("[app] no drawing: {e}");
-                Box::new(NoDraw)
+                system::no_drawing(e)?
             }
         };
-        let (controllers, hand): (Box<dyn Controllers>, _) = if available() {
-            let c = GameControllers::new(TriggerFeel::OWNER, rumble, controller_sound);
-            let hand = c.hand();
-            (Box::new(c), Some(hand))
-        } else {
-            eprintln!("[app] no Game Controller framework: no controllers, no keyboard");
-            (Box::new(NoControllers), None)
-        };
+        // The controllers are made after the sound (`Device::open`, above) and after the window: keep that order. On Windows
+        // the DualSense's own sound opens on a thread of theirs, and the game's must have met Windows' sound whole before. Met
+        // at one moment by both, the game was told 2 channels for the speakers' 8 (another sound); an output opened before the
+        // window, when sound software on the PC (Nahimic) is not in the program yet, can hang the game at its start for good.
+        let (controllers, hand) = system::controllers(rumble, controller_sound);
         let steps = Steps::new(feel.filter(|_| hand.is_some()));
         let rumble_on = rumble.is_some();
-        Parts { controllers, game: Box::new(Rumbling { play, hand, steps, asks, live, profile, rumble_on }), draw }
+        Ok(Parts { controllers, game: Box::new(Rumbling { play, hand, steps, asks, live, profile, rumble_on }), draw })
     });
-    Ok((options, make))
+    Ok((options, build))
 }
 
 /// Clear Maps' finer pictures for the window: made here from the prepared game at its first start (made_maps.rs). Not
@@ -212,8 +198,12 @@ fn paper_maps(o: &Options) -> Result<crate::clear_maps::Source, String> {
             let words = format!(
                 "Part of your prepared game is missing or damaged, so a map can stay empty when you open it. You can play as it is, or choose your Silent Hill game again to build it afresh. Your saves and settings stay as they are.\n\nIf you report it: {e}"
             );
-            if o.deadline.is_none() && platform::menu::ask("Some of the maps could not be prepared", &words, &["Play", "Choose My Game Again…"], None) == Ok(1) {
-                return Err(e);
+            if o.deadline.is_none() {
+                match platform::system::ask("Some of the maps could not be prepared", &words, &["Play", "Choose My Game Again…"], None) {
+                    Ok(1) => return Err(e),
+                    Ok(_) => {}
+                    Err(why) => eprintln!("[clear maps] the player not asked ({why}): the game goes on"),
+                }
             }
         }
     }
@@ -224,6 +214,13 @@ fn paper_maps(o: &Options) -> Result<crate::clear_maps::Source, String> {
 /// right one, never over the picture: readout.rs).
 fn side_bars(play: &Play) -> bool {
     play.readout() != engine::window::Readout::Off
+}
+
+/// Whether the window is asked for a wide picture's sides: while the Widescreen row is On or Zoom Movies. (A 4:3 window
+/// has no sides to show more of the world in; the owner, Dec 27: "in windowed mode, when I put widescreen, it doesn't
+/// work".)
+fn wide(play: &Play) -> bool {
+    play.wide()
 }
 
 /// The game's step, its motors and the controller feel handed to the controllers after each one (they play them at
@@ -316,6 +313,7 @@ impl Game for Rumbling {
         let stepped = self.play.step(frame);
         self.asks.set_most_pictures(self.play.most_pictures());
         self.asks.set_side_bars(side_bars(&self.play));
+        self.asks.set_wide(wide(&self.play));
         let (quit, fullscreen) = self.play.window_asked();
         if let Some(on) = fullscreen {
             self.asks.set_fullscreen(on);
@@ -331,18 +329,14 @@ impl Game for Rumbling {
     }
 }
 
-/// The renderer drawing into the window's layer. The display link owns the layer's drawables and hands one out with
-/// each callback; the picture is drawn into that drawable and presented on the renderer's own queue, after the
-/// drawing. Without a link (before macOS 14) the drawing asks the layer for its drawable itself. Nothing else asks the
-/// layer for one: two owners of its drawables leave the window empty.
+/// The renderer drawing into the window's pictures, each taken from the system's chain of them (`Chain`) and presented
+/// on the renderer's own queue, after the drawing.
 struct WindowDraw {
     /// The settings whose programs this Mac made before (`Prepared`): the game's title shows its preparing words only
     /// for others.
     prepared: Prepared,
     renderer: Renderer,
-    layer: metal::MetalLayer,
-    /// The drawable the link handed out for the coming picture.
-    drawable: Option<metal::MetalDrawable>,
+    chain: Chain,
     two: Shared2d,
     /// The window's pixels the picture's size was last logged for.
     logged_size: Option<[u32; 2]>,
@@ -370,6 +364,8 @@ struct WindowDraw {
     again: Again,
     /// Every setting a switch gives asked besides the settings in force (`every_setting`) at the start.
     every_asked: bool,
+    /// The newest step's question was asked before its picture (`handed_over`).
+    asked_first: bool,
     /// The settings of the last picture (the Graphics page's, Black Level's, HDR's): a change asks for the settings
     /// one switch from the new ones (`Renderer::prepare_behind`).
     last_settings: Option<Mix>,
@@ -395,7 +391,7 @@ pub(crate) fn prepare_all() -> Option<bool> {
             Ok("keep") => Some(true),
             _ => Some(false),
         };
-        eprintln!("[prepared] every setting: {}", match mode { None => "off", Some(true) => "kept made", Some(false) => "in the Mac's store" });
+        eprintln!("[prepared] every setting: {}", match mode { None => "off".into(), Some(true) => "kept made".into(), Some(false) => format!("in the {COMPUTER}'s store") });
         mode
     })
 }
@@ -578,11 +574,10 @@ pub(crate) fn first_start_holds() -> FirstStartHolds {
     })
 }
 
-/// HDR on the window (gpu::hdr, engine::hdr): the window's view (its screen's room above white) and layer, the two
+/// HDR on the window (gpu::hdr, engine::hdr): the window's room above white (its screen's, `Room`), the two
 /// profiles' looks, and what the window shows now (the profile and the room given to the renderer; none: today's).
 struct WindowHdr {
-    view: *mut std::ffi::c_void,
-    layer: *mut std::ffi::c_void,
+    room: Room,
     looks: engine::hdr::Looks,
     /// (With the power the strengths are taken to on this screen at this HDR PEAK, engine::hdr `strengths_power`:
     /// another screen's, or another step's, is another look.)
@@ -599,11 +594,11 @@ impl WindowHdr {
     /// it is as the window opened), and the renderer draws with HDR PEAK's share of the room the screen has now.
     /// Whether the screen can show light above white at all.
     fn before_picture(&mut self, renderer: &mut Renderer, hdr: engine::hdr::Hdr, black_level: bool) -> bool {
-        let (now, most) = platform::mac::headroom(self.view);
+        let (now, most) = self.room.headroom();
         let on = hdr.in_use(black_level) && most > 1.0;
         let wanted = on.then(|| (hdr.profile, hdr.headroom(now, most), engine::hdr::strengths_power(now, most, hdr.peak)));
         if wanted.is_some() != self.shown.is_some() {
-            platform::mac::set_extended_range(self.layer, on);
+            self.room.set_extended(on);
             eprintln!("[hdr] {}", if on { format!("on ({}, the screen's room above white up to {most:.2})", hdr.profile.word()) } else { "off".into() });
             // The strengths sized for less room than the looks were made for (engine::hdr): said once, with the power.
             if let Some((_, _, power)) = wanted.filter(|w| w.2 != 1.0) {
@@ -627,20 +622,19 @@ impl WindowHdr {
     }
 }
 
-/// The layer's colour format (platform::mac sets it): 16-bit floating point in linear light, deeper than 8 bits.
+/// The window's colour format (`Chain::format`; Vulkan on Windows may give another): 16-bit floating point in linear
+/// light, deeper than 8 bits.
 pub(crate) const WINDOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl WindowDraw {
-    /// The drawing once its renderer is made (`Opening`): into `layer`, the link's drawable for the coming picture if
-    /// it handed one out already.
-    fn opened(renderer: Renderer, again: Again, layer: metal::MetalLayer, drawable: Option<metal::MetalDrawable>, two: Shared2d, data: &Path) -> WindowDraw {
+    /// The drawing once its renderer is made (`Opening`), into the window's `chain`.
+    fn opened(renderer: Renderer, again: Again, chain: Chain, two: Shared2d, data: &Path) -> WindowDraw {
         let device = renderer.gpu().device.clone();
         let gpu = renderer.gpu().clone();
         WindowDraw {
             prepared: Prepared::open(),
             renderer,
-            layer,
-            drawable,
+            chain,
             two,
             logged_size: None,
             hdr: None,
@@ -649,7 +643,11 @@ impl WindowDraw {
             previews: {
                 // (The places made from the window's start, so the Brightness screen has them when it first opens.)
                 let mut p = crate::previews::Previews::new(data, None, true);
-                p.start(Some(gpu));
+                // (On Windows once play waits for no programs, `draw`: made while a first start makes them, their drawing
+                // stood in the card's driver behind them, wgpu's locks in hand, and the window's picture behind it.)
+                if !cfg!(windows) {
+                    p.start(Some(gpu));
+                }
                 p
             },
             pictures: (0, 0),
@@ -659,14 +657,10 @@ impl WindowDraw {
             beside: None,
             again,
             every_asked: false,
+            asked_first: false,
             last_settings: None,
             mixes: None,
         }
-    }
-
-    /// This picture's drawable: the link's, else (no link) the layer's next.
-    fn take_drawable(&mut self) -> Option<metal::MetalDrawable> {
-        self.drawable.take().or_else(|| self.layer.next_drawable().map(ToOwned::to_owned))
     }
 }
 
@@ -676,8 +670,8 @@ impl WindowDraw {
 /// records and the sight, which the game's side holds from the start, are made here first.
 struct Opening {
     gpu: Gpu,
-    layer: metal::MetalLayer,
-    drawable: Option<metal::MetalDrawable>,
+    /// (None once handed to the drawing.)
+    chain: Option<Chain>,
     made: std::sync::mpsc::Receiver<(Renderer, Again)>,
     two: Shared2d,
     data: PathBuf,
@@ -687,49 +681,27 @@ struct Opening {
 }
 
 impl Opening {
-    /// The card opened for `layer`, the renderer begun on its thread (with `hdr`: the player's HDR in use; `looks`: the
+    /// The card opened for the window at `place`, the renderer begun on its thread (with `hdr`: the player's HDR in use; `looks`: the
     /// settings' looks), and what
     /// the game's side holds from the start: the records' reader for its loads and the sight.
-    fn new(layer: *mut std::ffi::c_void, data: &Path, two: Shared2d, hdr: bool, looks: engine::looks::Looks) -> Result<(Opening, Option<gpu::resources::Reader>, gpu::Sight), String> {
-        // SAFETY: the window's own CAMetalLayer, alive while the window loop runs; retained here.
-        let layer = unsafe { metal::MetalLayerRef::from_ptr(layer.cast()) }.to_owned();
-        // The Mac's store of this app's made programs started afresh when it is all but full (`guard_store`), before
-        // the card opens it.
-        if let Some(folder) = store_folder() {
-            let (sizes, removed, known) = guard_store(&folder, &build_stamp(), programs_identity(), STORE_ROOM, [STORE_FULL, STORE_FULL_SECOND], STORE_OWN_SECOND);
-            // (Afresh on a start that is not this build's first here: its preparing is not a first start's.)
-            STORE_AFRESH_LATER.store(removed && known, std::sync::atomic::Ordering::Relaxed);
-            eprintln!(
-                "[prepared] the Mac's store of made programs: {} MB of first-stage programs, {} MB of second-stage{}",
-                sizes[0] >> 20,
-                sizes[1] >> 20,
-                if removed { ": no room left, started afresh with the record" } else { "" }
-            );
-        }
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: wgpu::Backends::METAL, ..Default::default() });
-        let adapter = gpu::device::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-        }))
-        .ok_or("the graphics card did not answer in time")?
-        .map_err(|e| e.to_string())?;
-        let gpu = Gpu::open(&adapter).map_err(|e| e.to_string())?;
+    fn new(place: Place, data: &Path, two: Shared2d, hdr: bool, looks: engine::looks::Looks) -> Result<(Opening, Option<gpu::resources::Reader>, gpu::Sight), String> {
+        let (gpu, chain) = system::open(place)?;
+        let format = chain.format();
         let (resources, sight) = Renderer::parts(&gpu, Some(data));
         let (reader, seen) = (resources.reader(), sight.clone());
         // Not known until the first picture asks for the programs (0 of 0).
         two.borrow_mut().preparing = Some((0, 0));
-        two.borrow_mut().version = app_version();
+        two.borrow_mut().version = system::app_version();
         let (send, made) = std::sync::mpsc::channel();
         let card = gpu.clone();
         let make = move || {
             let mut renderer = Renderer::with(card.clone(), resources, sight, hdr);
-            renderer.make_ahead(WINDOW_FORMAT, hdr, looks);
-            let again = Again::new(&card, WINDOW_FORMAT);
+            renderer.make_ahead(format, hdr, looks);
+            let again = Again::new(&card, format);
             let _ = send.send((renderer, again));
         };
         std::thread::Builder::new().name("the drawing".into()).spawn(make).map_err(|e| format!("no thread for the drawing ({e})"))?;
-        Ok((Opening { gpu, layer, drawable: None, made, two, data: data.to_path_buf(), setup: None, opened: std::time::Instant::now() }, reader, seen))
+        Ok((Opening { gpu, chain: Some(chain), made, two, data: data.to_path_buf(), setup: None, opened: std::time::Instant::now() }, reader, seen))
     }
 
     /// The drawing, once its renderer is made (set up as the window asked).
@@ -741,23 +713,23 @@ impl Opening {
                 // (Its thread ended without it: made here, the picture waiting this once.)
                 eprintln!("[app] the drawing's thread ended without it: made here");
                 let (resources, sight) = Renderer::parts(&self.gpu, Some(&self.data));
-                (Renderer::with(self.gpu.clone(), resources, sight, false), Again::new(&self.gpu, WINDOW_FORMAT))
+                (Renderer::with(self.gpu.clone(), resources, sight, false), Again::new(&self.gpu, self.chain.as_ref()?.format()))
             }
         };
         eprintln!("[app] the drawing made {:.2} s after the card opened", self.opened.elapsed().as_secs_f64());
-        let mut d = WindowDraw::opened(renderer, again, self.layer.clone(), self.drawable.take(), self.two.clone(), &self.data);
+        let mut d = WindowDraw::opened(renderer, again, self.chain.take()?, self.two.clone(), &self.data);
         if let Some(setup) = self.setup.take() {
             setup(&mut d);
         }
         Some(d)
     }
 
-    /// A black picture into the coming drawable (no pipeline: the pass clears it), presented.
+    /// A black picture into the coming one of the window's (no pipeline: the pass clears it), presented.
     fn draw_black(&mut self) {
-        let Some(drawable) = self.drawable.take().or_else(|| self.layer.next_drawable().map(ToOwned::to_owned)) else {
+        let Some(taken) = self.chain.as_mut().and_then(Chain::take) else {
             return;
         };
-        let (_texture, view) = drawable_view(&self.gpu, &drawable);
+        let (_texture, view) = taken.view(&self.gpu);
         let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("black") });
         drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("black"),
@@ -771,7 +743,7 @@ impl Opening {
             occlusion_query_set: None,
         }));
         self.gpu.queue.submit([encoder.finish()]);
-        present(&self.gpu, &drawable);
+        taken.present(&self.gpu);
     }
 }
 
@@ -785,6 +757,12 @@ impl Draw for Window {
     fn handed_over(&mut self, frame: &engine::scene::Frame) {
         if let Window::Open(d) = self {
             d.handed_over(frame);
+        }
+    }
+
+    fn asked(&mut self, frame: &engine::scene::Frame) {
+        if let Window::Open(d) = self {
+            d.asked(frame);
         }
     }
 
@@ -808,68 +786,22 @@ impl Draw for Window {
     }
 }
 
-impl LayerDraw for Window {
-    fn drawable(&mut self, drawable: platform::mac::Drawable) {
-        match self {
-            Window::Opening(o) => {
-                // SAFETY: the link's CAMetalDrawable, retained here until it is presented or let go.
-                let raw = std::ptr::from_ref(&*drawable).cast_mut().cast::<metal::MTLDrawable>();
-                o.drawable = Some(unsafe { metal::MetalDrawableRef::from_ptr(raw.cast()) }.to_owned());
-            }
-            Window::Open(d) => d.drawable(drawable),
-        }
-    }
-}
-
-/// The drawable's texture as the card's, and its view (the layer's format, the drawable's size).
-fn drawable_view(gpu: &Gpu, drawable: &metal::MetalDrawableRef) -> (wgpu::Texture, wgpu::TextureView) {
-    let raw = drawable.texture().to_owned();
-    let (width, height) = (raw.width() as u32, raw.height() as u32);
-    // SAFETY: the drawable's texture, 2D, one layer and level, in the layer's format; it lives until presented.
-    let hal = unsafe {
-        wgpu::hal::metal::Device::texture_from_raw(raw, WINDOW_FORMAT, metal::MTLTextureType::D2, 1, 1, wgpu::hal::CopyExtent { width, height, depth: 1 })
-    };
-    // SAFETY: the texture was made by the same graphics card's layer and is initialised by the drawing.
-    let texture = unsafe {
-        gpu.device.create_texture_from_hal::<wgpu::hal::api::Metal>(
-            hal,
-            &wgpu::TextureDescriptor {
-                label: Some("the window's picture"),
-                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: WINDOW_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            },
-        )
-    };
-    let view = texture.create_view(&Default::default());
-    (texture, view)
-}
-
-/// `drawable` presented on the card's queue after what was submitted (the queue keeps the order), as wgpu presents its
-/// own.
-fn present(gpu: &Gpu, drawable: &metal::MetalDrawableRef) {
-    // SAFETY: the card's Metal queue, used on this thread while no other submission is made.
-    unsafe {
-        gpu.queue.as_hal::<wgpu::hal::api::Metal, _, _>(|queue| {
-            if let Some(queue) = queue {
-                let queue = queue.as_raw().lock();
-                let buffer = queue.new_command_buffer();
-                buffer.present_drawable(drawable);
-                buffer.commit();
-            }
-        });
-    }
-}
-
 impl Draw for WindowDraw {
     /// What the step asked of its picture, asked of the step's own scene, of the game's own screen pixel (whatever the
     /// window's size; never waiting for a record: the window's pictures draw what is in).
+    fn asked(&mut self, frame: &engine::scene::Frame) {
+        if !self.asked_first {
+            self.renderer.ask(frame);
+        }
+    }
+
+    /// What the picture lays for each step passed since the last one, counted as the step hands its scene over; and its
+    /// question asked at once where a record it names is not in yet (gpu `Renderer::step_handed`).
     fn handed_over(&mut self, frame: &engine::scene::Frame) {
-        self.renderer.ask(frame);
+        self.asked_first = self.renderer.step_handed(frame);
+        if self.asked_first {
+            self.renderer.ask(frame);
+        }
     }
 
     /// Play's first scene (and the first after a Graphics setting changed) once every program it can ask is made: the
@@ -892,12 +824,12 @@ impl Draw for WindowDraw {
     }
 
     fn draw(&mut self, picture: Picture<'_>) {
-        let Some(drawable) = self.take_drawable() else {
+        let Some(taken) = self.chain.take() else {
             eprintln!("[app] no picture this time: the window gave no drawable");
             return;
         };
-        let raw = drawable.texture().to_owned();
-        let (width, height) = (raw.width() as u32, raw.height() as u32);
+        let [width, height] = taken.size();
+        let format = self.chain.format();
         if self.logged_size != Some([width, height]) {
             self.logged_size = Some([width, height]);
             eprintln!("[app] the picture: the window's own {width}x{height} pixels");
@@ -975,21 +907,27 @@ impl Draw for WindowDraw {
             if let Some(hdr) = &mut self.hdr {
                 two.hdr_screen = hdr.before_picture(&mut self.renderer, two.hdr, two.black_level.on);
             }
+            // Windows (the owner, Dec 27): HDR's rows are there on every screen, never brought in and out by what the
+            // screen is found to be.
+            #[cfg(windows)]
+            {
+                two.hdr_screen = true;
+            }
             // The Brightness screen's small pictures' renderer, made on a thread of its own once the Options open
             // (previews.rs), with HDR's drawing and the looks as this picture has them: never on this thread.
             if two.settings_page && self.previews.wants_renderer() {
                 let hdr = self.hdr.as_ref().is_some_and(|h| h.shown.is_some());
-                self.previews.make_renderer(self.renderer.gpu(), WINDOW_FORMAT, hdr, self.looks_file.in_game(rows.0, rows.1, rows.2));
+                self.previews.make_renderer(self.renderer.gpu(), format, hdr, self.looks_file.in_game(rows.0, rows.1, rows.2));
             }
             // Every refresh shows a picture (the owner, Nov 29: the screen's rate on every screen, as his Remaster). The
             // picture on screen again (the renderer would draw it bit for bit: gpu `Renderer::repeats`) is not drawn
             // again: the held picture is laid on the drawable (gpu::again).
             self.pictures.0 += 1;
-            let again = self.renderer.repeats(picture.frames, picture.t, Some(&two.shown), [width, height], WINDOW_FORMAT);
+            let again = self.renderer.repeats(picture.frames, picture.t, Some(&two.shown), [width, height], format);
             self.pictures.1 += u64::from(again);
             let way = self.again.way(self.renderer.gpu(), again, [width, height]);
-            let (_texture, view) = drawable_view(self.renderer.gpu(), &drawable);
-            let output = Output { view: &view, format: WINDOW_FORMAT, width, height };
+            let (_texture, view) = taken.view(self.renderer.gpu());
+            let output = Output { view: &view, format, width, height };
             // Up front, once the pictures' own settings asked their sets: on this build's first start on this Mac,
             // every setting a switch gives asked besides, under the preparing words (`every_setting`); on any other
             // start, and whenever a setting changes, those not made yet are made behind the title and the Options,
@@ -1001,7 +939,7 @@ impl Draw for WindowDraw {
                 && (!self.every_asked || (changed && !keep))
             {
                 let room = self.hdr.as_ref().map(|h| {
-                    let (now, most) = platform::mac::headroom(h.view);
+                    let (now, most) = h.room.headroom();
                     (&h.looks, now, most)
                 });
                 // (The Graphics page's row that changed; none for a switch on the Brightness screen, the picture as it was.)
@@ -1009,9 +947,9 @@ impl Draw for WindowDraw {
                 let every = every_setting_near(&two, room, &self.looks_file, near);
                 let prepared = &self.prepared;
                 if !self.every_asked && (keep || (prepared.first_start && first_start_holds() == FirstStartHolds::OneSwitchAway)) {
-                    self.renderer.prepare_also(&every, [width, height], WINDOW_FORMAT, keep, |s| !keep && prepared.made_before(s));
+                    self.renderer.prepare_also(&every, [width, height], format, keep, |s| !keep && prepared.made_before(s));
                 } else {
-                    self.renderer.prepare_behind(&every, [width, height], WINDOW_FORMAT, |s| prepared.made_before(s));
+                    self.renderer.prepare_behind(&every, [width, height], format, |s| prepared.made_before(s));
                 }
                 self.every_asked = true;
                 // Every other mix the menus reach is made behind the title and the Options as well, after those, nearest
@@ -1029,14 +967,14 @@ impl Draw for WindowDraw {
                 && let Some(mixes) = self.mixes.as_mut()
             {
                 let room = self.hdr.as_ref().map(|h| {
-                    let (now, most) = platform::mac::headroom(h.view);
+                    let (now, most) = h.room.headroom();
                     (&h.looks, now, most)
                 });
                 let renderer = &self.renderer;
-                let more = mixes.on(MIXES_EACH_PICTURE, room, &self.looks_file, |s| renderer.sets_of(s, [width, height], WINDOW_FORMAT));
+                let more = mixes.on(MIXES_EACH_PICTURE, room, &self.looks_file, |s| renderer.sets_of(s, [width, height], format));
                 if !more.is_empty() {
                     let prepared = &self.prepared;
-                    self.renderer.prepare_behind_more(&more, [width, height], WINDOW_FORMAT, |s| prepared.made_before(s));
+                    self.renderer.prepare_behind_more(&more, [width, height], format, |s| prepared.made_before(s));
                 }
                 if mixes.done() {
                     eprintln!(
@@ -1051,6 +989,9 @@ impl Draw for WindowDraw {
             // the way out to play), and whether any is being made at all (the Options waits for them before play).
             (two.preparing, two.preparing_first) = self.prepared.preparing(&mut self.renderer);
             two.making = self.renderer.making();
+            if cfg!(windows) && self.renderer.prepared_yet() && !self.renderer.held() {
+                self.previews.start(Some(self.renderer.gpu().clone()));
+            }
             two.programs_made = programs_made();
             let made = self.renderer.made_besides();
             if !made.is_empty() {
@@ -1063,7 +1004,7 @@ impl Draw for WindowDraw {
                     self.previews.draw(&self.renderer, &two.shown, &output);
                 }
                 Way::Held(held) => {
-                    let into = Output { view: &held, format: WINDOW_FORMAT, width, height };
+                    let into = Output { view: &held, format, width, height };
                     self.renderer.draw_coming(Some(&two.shown), &into);
                     self.previews.draw(&self.renderer, &two.shown, &into);
                     self.again.show(self.renderer.gpu(), &output);
@@ -1071,7 +1012,7 @@ impl Draw for WindowDraw {
             }
         }
         // Presented on the renderer's queue after its drawing (the queue keeps the order), as wgpu presents its own.
-        present(self.renderer.gpu(), &drawable);
+        taken.present(self.renderer.gpu());
     }
 }
 
@@ -1114,60 +1055,6 @@ struct Hold {
 /// longer than this, the store did not keep them and they are being made again: the game says so, whatever the record.
 const FROM_STORE: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// The Mac's store of an app's made programs keeps no more once its first-stage file reaches about 1.33 GB (measured,
-/// docs/notes/prepare-all.md: 1,327 MB): programs made after that are made again at every start. So the store is
-/// started afresh, with the record, before the card opens: at a build's first start when what is there leaves no room
-/// for that build's own (`ROOM`: every setting's take about 0.4 GB of first-stage programs), and at any start once
-/// it is all but full (`FULL`).
-const STORE_ROOM: u64 = 800 << 20;
-const STORE_FULL: u64 = 1150 << 20;
-/// The same guard for the store's second-stage file (`functions.data`). With the carried programs nothing goes into
-/// the first-stage file: every mix of settings made is 541 MB of second-stage programs (docs/notes/instant-switch.md),
-/// and each build whose shaders changed adds its own. Apple publishes no limit for either file (Dec 3: the Metal
-/// documentation and its talks name none; the Metal framework itself has a setting for the store's size,
-/// MTL_SHADER_CACHE_SIZE), and what the Mac does when this file is full was not measured: it is taken to do as with the
-/// first-stage file (keep no more). The largest second-stage file seen on the owner's Mac is 1,062 MB (the headless
-/// runs' store, Dec 3), so the file is known to hold that much: all but full is taken below it. Raise it only on a
-/// measurement of where this file stops.
-const STORE_FULL_SECOND: u64 = 1000 << 20;
-/// What one build's own programs take of the second-stage file once its walk has made every mix of settings behind
-/// the menus: 541 to 562 MB (docs/notes/instant-switch.md, the Dec 4 review's finding 7), the largest taken. A build
-/// whose programs file differs from the one the store was filled with adds this much, so at its first start the store
-/// is started afresh when the file holds more than `STORE_FULL_SECOND` less this (not at a later start, under a second
-/// hold of the title).
-const STORE_OWN_SECOND: u64 = 562 << 20;
-
-/// This app's folder in the user's cache folder (the Mac's shader store for it, `com.apple.metal`, and the record
-/// `prepared.txt`); none when not started as an app. The id is the app's own (its bundle's Info.plist, beside its
-/// program), never the `__CFBundleIdentifier` it was handed: a program started from a terminal is handed the
-/// terminal's (Ghostty's, seen Dec 4), and the guard would then clear the terminal's own store.
-fn store_folder() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let plist = std::fs::read_to_string(exe.parent()?.parent()?.join("Info.plist")).ok()?;
-    let bundle = plist.split("<key>CFBundleIdentifier</key>").nth(1)?.split("<string>").nth(1)?.split('<').next()?.trim();
-    if bundle.is_empty() {
-        return None;
-    }
-    Some(std::path::PathBuf::from(std::env::var_os("TMPDIR")?).parent()?.join("C").join(bundle))
-}
-
-/// The app's version as its bundle carries it: Info.plist's CFBundleShortVersionString, a number of two or three
-/// parts (1.5, 1.5.1; from app/macos/VERSION, written once as the app is made: tools/stamp-version.sh). None outside a
-/// made app or with no version in it.
-fn app_version() -> Option<game::Version> {
-    let exe = std::env::current_exe().ok()?;
-    let plist = std::fs::read_to_string(exe.parent()?.parent()?.join("Info.plist")).ok()?;
-    let value = version_in(&plist)?;
-    let version = value.parse::<game::Version>().ok();
-    eprintln!("[app] version {}", version.map_or_else(|| format!("{value:?}: not a number like 1.5 or 1.5.1, not shown"), |v| v.to_string()));
-    version
-}
-
-/// The version's words in an Info.plist (`app_version`).
-fn version_in(plist: &str) -> Option<&str> {
-    Some(plist.split("<key>CFBundleShortVersionString</key>").nth(1)?.split("<string>").nth(1)?.split('<').next()?.trim())
-}
-
 /// How this Mac's drawing programs were made so far, from the programs file's count of each program's first compile
 /// stage (gpu::programs): every one loaded from it, some (the rest made on this Mac), or none (no programs file, or
 /// this Mac loaded none of it: all made on this Mac). None: nothing asked of the file yet.
@@ -1184,62 +1071,13 @@ fn programs_made() -> Option<game::ProgramsMade> {
     }
 }
 
-/// The programs file this app carries (gpu::programs, named as main.rs names it), known by its index (every program's
-/// key, made from its text, and its place and lengths): none with no whole programs file.
-fn programs_identity() -> Option<u64> {
-    let exe = std::env::current_exe().ok()?;
-    gpu::programs::identity(&exe.parent()?.join("../Resources/programs.pack"))
-}
-
-/// The app's build (its program's size and date) and the Mac's system build: what the record's lines begin with.
+/// The app's build (its program's size and date) and the system's (`system::system_build`): what the record's lines begin with.
 fn build_stamp() -> String {
     let build = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok()).map(|m| {
         let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
         format!("{}-{modified}", m.len())
     });
-    let system = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist")
-        .ok()
-        .and_then(|t| t.split("<key>ProductBuildVersion</key>").nth(1).and_then(|r| r.split("<string>").nth(1)).and_then(|r| r.split('<').next()).map(str::to_string));
-    format!("{} {}", build.unwrap_or_default(), system.unwrap_or_default())
-}
-
-/// The store's guard (`STORE_ROOM`, `STORE_FULL`, `STORE_FULL_SECOND`, `STORE_OWN_SECOND`), before the card opens: the
-/// Mac's store of this app's made programs in `folder` and the record beside it removed when the store's largest
-/// first-stage file (`libraries.data`) or its largest second-stage file (`functions.data`: where the programs go whose
-/// first stage the programs file carries) is past its limit for this start (a first start of the build `stamp`: `room`,
-/// or the file's own `full` where that is less, and for the second-stage file `full` less `own` where the store was
-/// filled with another programs file than this build's, `programs`; else its `full`: the first stage's, the second's).
-/// The programs file the store is filled with is kept beside it (`programs.txt`, written at each start; none: not known,
-/// as on every Mac before it was kept, and the rule as before). The next preparing makes this build's programs into a
-/// fresh store, under the preparing words. What was there (the first stage's file, the second's), whether it was
-/// removed, and whether the record named this build (a start that is not its first here).
-fn guard_store(folder: &Path, stamp: &str, programs: Option<u64>, room: u64, full: [u64; 2], own: u64) -> ([u64; 2], bool, bool) {
-    let store = folder.join("com.apple.metal");
-    // (Each stage's file is in a folder of its own: the first's named by the compiler's build, the second's by the card.)
-    let largest = |name: &str| {
-        std::fs::read_dir(&store).map(|d| d.flatten().filter_map(|e| std::fs::metadata(e.path().join(name)).ok()).map(|m| m.len()).max().unwrap_or(0)).unwrap_or(0)
-    };
-    let sizes = [largest("libraries.data"), largest("functions.data")];
-    let record = folder.join("prepared.txt");
-    let known = std::fs::read_to_string(&record).is_ok_and(|t| t.lines().any(|l| l.starts_with(&format!("{stamp} "))));
-    let kept = folder.join("programs.txt");
-    let filled_with = std::fs::read_to_string(&kept).ok().and_then(|t| u64::from_str_radix(t.trim(), 16).ok());
-    let other_programs = matches!((filled_with, programs), (Some(was), Some(now)) if was != now);
-    let limit = |stage: usize| match (known, stage) {
-        (true, _) => full[stage],
-        (false, 1) if other_programs => room.min(full[1].saturating_sub(own)),
-        (false, _) => room.min(full[stage]),
-    };
-    let removed = !(sizes[0] <= limit(0) && sizes[1] <= limit(1)) && std::fs::remove_dir_all(&store).is_ok();
-    if removed {
-        let _ = std::fs::remove_file(&record);
-    }
-    // (From this start the store is filled with this build's programs file.)
-    match programs {
-        Some(now) => drop(std::fs::create_dir_all(folder).and_then(|_| std::fs::write(&kept, format!("{now:016x}\n")))),
-        None => drop(std::fs::remove_file(&kept)),
-    }
-    (sizes, removed, known)
+    format!("{} {}", build.unwrap_or_default(), system::system_build().unwrap_or_default())
 }
 
 /// The store's guard started the store afresh at this start, which is not this build's first on the Mac (`guard_store`,
@@ -1249,7 +1087,7 @@ static STORE_AFRESH_LATER: std::sync::atomic::AtomicBool = std::sync::atomic::At
 
 impl Prepared {
     fn open() -> Prepared {
-        let file = store_folder().map(|f| f.join("prepared.txt"));
+        let file = system::store_folder().map(|f| f.join("prepared.txt"));
         let lines: Vec<String> = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default();
         let stamp = build_stamp();
         let first_start = !lines.iter().any(|l| l.starts_with(&format!("{stamp} ")));
@@ -1336,7 +1174,7 @@ impl Prepared {
             eprintln!(
                 "[prepared] programs being made from {:.2} s after the window opened: {made} of {asked}{}",
                 self.opened.elapsed().as_secs_f64(),
-                if hold.unseen { "" } else { " (made before by the record, yet not back from the Mac's store in time)" }
+                if hold.unseen { String::new() } else { format!(" (made before by the record, yet not back from the {COMPUTER}'s store in time)") }
             );
         }
         let (done, all) = (made.saturating_sub(hold.made), asked.saturating_sub(hold.made).max(1));
@@ -1352,23 +1190,6 @@ impl Drop for WindowDraw {
         eprintln!("[app] {again} of {all} pictures were the one on screen again: {shown} shown from the held picture, not drawn ({held} drawn into it)");
     }
 }
-
-impl LayerDraw for WindowDraw {
-    fn drawable(&mut self, drawable: platform::mac::Drawable) {
-        // SAFETY: the link's CAMetalDrawable, retained here until it is presented or let go.
-        let raw = std::ptr::from_ref(&*drawable).cast_mut().cast::<metal::MTLDrawable>();
-        self.drawable = Some(unsafe { metal::MetalDrawableRef::from_ptr(raw.cast()) }.to_owned());
-    }
-}
-
-/// No drawing (the card would not open): the game still runs and is heard.
-struct NoDraw;
-
-impl Draw for NoDraw {
-    fn draw(&mut self, _picture: Picture<'_>) {}
-}
-
-impl LayerDraw for NoDraw {}
 
 #[cfg(test)]
 mod tests {
@@ -1395,18 +1216,22 @@ mod tests {
         let start = |which: &str| {
             let started = std::time::Instant::now();
             let o = Options { data: data.clone(), app_dir: app_dir.clone(), deadline: Some(Duration::from_secs(60)) };
-            assert!(opening(o).is_ok(), "{which}");
+            assert!(opened(o).is_ok(), "{which}");
             println!("{which}, up to the window: {:.0} ms", started.elapsed().as_secs_f64() * 1e3);
         };
+        #[cfg(unix)]
         let writable = |yes: bool| {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&app_dir, std::fs::Permissions::from_mode(if yes { 0o755 } else { 0o555 })).unwrap();
         };
         let maps = app_dir.join(crate::made_maps::FOLDER);
-        writable(false);
-        start("a start in a folder that cannot be written");
-        assert!(!maps.exists() && crate::clear_maps::Source::made(&app_dir, &data).files.is_none());
-        writable(true);
+        #[cfg(unix)]
+        {
+            writable(false);
+            start("a start in a folder that cannot be written");
+            assert!(!maps.exists() && crate::clear_maps::Source::made(&app_dir, &data).files.is_none());
+            writable(true);
+        }
         start("the first start");
         assert!(crate::made_maps::is_current(&maps, &data));
         start("the next start");
@@ -1418,45 +1243,6 @@ mod tests {
         assert_eq!(names(), [crate::made_maps::FOLDER, "saves", "saves-skipped.txt", "settings.txt"]);
         theirs.iter().for_each(|(f, text)| assert_eq!(std::fs::read_to_string(app_dir.join(f)).unwrap(), *text, "{f}"));
         std::fs::remove_dir_all(&app_dir).unwrap();
-    }
-
-    /// The stamp tool and the game agree: the version tools/stamp-version.sh writes into an app's Info.plist (this
-    /// tree's own, and any of two or three parts) is read back by it and by the game in the same words; what is not such
-    /// a number is refused, and the app then carries none. Run on a copy of the tool, so it reads a VERSION of the test's.
-    #[test]
-    fn the_stamped_version_is_read_back() {
-        let root = std::env::temp_dir().join(format!("sh-stamp-version-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let (tool, number, contents) = (root.join("tools/stamp-version.sh"), root.join("app/macos/VERSION"), root.join("Game.app/Contents"));
-        for folder in [tool.parent().unwrap(), number.parent().unwrap(), &contents] {
-            std::fs::create_dir_all(folder).unwrap();
-        }
-        std::fs::write(&tool, include_str!("../../tools/stamp-version.sh")).unwrap();
-        let plist = contents.join("Info.plist");
-        // The tool run on the app: what it said, or none when it refused.
-        let run = |check: bool| {
-            let mut sh = std::process::Command::new("sh");
-            sh.arg(&tool).args(check.then_some("--check")).arg(root.join("Game.app"));
-            let out = sh.output().unwrap();
-            out.status.success().then(|| String::from_utf8(out.stdout).unwrap())
-        };
-        let stamp = |words: &str| {
-            std::fs::write(&number, format!("{words}\n")).unwrap();
-            std::fs::write(&plist, include_str!("../macos/Info.plist")).unwrap();
-            run(false)
-        };
-        for words in [include_str!("../macos/VERSION").trim(), "1.0", "1.5", "1.5.1", "1.10.12"] {
-            let said = stamp(words).unwrap_or_else(|| panic!("{words} refused"));
-            assert!(said.starts_with(&format!("{words} (")), "{said}");
-            assert_eq!(run(true), Some(said), "--check says the same");
-            let text = std::fs::read_to_string(&plist).unwrap();
-            assert_eq!(version_in(&text).and_then(|v| v.parse::<game::Version>().ok()).map(|v| v.to_string()).as_deref(), Some(words));
-        }
-        for words in ["", "1", "1.5.", "1.5.1.2", "1.5b", "1.05", "1.5.01", "v1.5"] {
-            assert_eq!(stamp(words), None, "{words:?}");
-            assert_eq!(version_in(&std::fs::read_to_string(&plist).unwrap()), None, "{words:?}: nothing written");
-        }
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// With HDR in use, every setting one switch gives is read with room above white, whatever the screen gives at that
@@ -1595,92 +1381,5 @@ mod tests {
         assert_eq!(p.word(0, 100, names(&["A"]), true, true, at(0)), (None, false));
         assert_eq!(p.word(10, 100, vec![], true, true, at(3)), (Some((100, 1000)), false));
         assert_eq!(p.word(100, 100, vec![], true, false, at(30)), (None, false));
-    }
-
-    /// The store's folder is the app's own: a program outside an app started from a terminal, which hands down its own
-    /// bundle id in `__CFBundleIdentifier`, has none, so the store's guard never clears the terminal's store.
-    #[test]
-    fn a_program_started_from_a_terminal_takes_no_store_folder() {
-        // SAFETY: no other test reads or sets this variable; std's own lock keeps the environment's calls apart.
-        unsafe { std::env::set_var("__CFBundleIdentifier", "com.mitchellh.ghostty") };
-        assert_eq!(store_folder(), None, "a test's program is in no app: no store folder, whatever the terminal handed down");
-    }
-
-    /// The store's guard: the Mac's store and the record are removed when the store's first-stage file or its
-    /// second-stage file (where the programs go whose first stage is carried) leaves no room (a build's first start:
-    /// past `room`; a later start: past the file's `full`), and left alone otherwise.
-    #[test]
-    fn the_store_is_started_afresh_only_when_it_has_no_room() {
-        let base = std::env::temp_dir().join(format!("sh-store-guard-{}", std::process::id()));
-        // A store with a first-stage file of `first` bytes and a second-stage file of `second` (each in its own folder,
-        // as the Mac keeps them; 0: no such file), and the record.
-        let make = |name: &str, first: u64, second: u64, record: &str| {
-            let folder = base.join(name);
-            for (stage, file, bytes) in [("32024", "libraries.data", first), ("16777235_339", "functions.data", second)] {
-                let store = folder.join("com.apple.metal").join(stage);
-                std::fs::create_dir_all(&store).unwrap();
-                if bytes > 0 {
-                    std::fs::File::create(store.join(file)).unwrap().set_len(bytes).unwrap();
-                }
-            }
-            std::fs::write(folder.join("prepared.txt"), record).unwrap();
-            folder
-        };
-        let there = |folder: &Path| (folder.join("com.apple.metal").exists(), folder.join("prepared.txt").exists());
-        let (room, full, own) = (800, [1150, 1000], 562);
-        // This build's first start (the record names another build only).
-        let f = make("first-small", 700, 100, "old 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([700, 100], false, false), (true, true)));
-        let f = make("first-big", 900, 100, "old 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([900, 100], true, false), (false, false)));
-        // A later start of the same build.
-        let f = make("later-big", 900, 100, "old 1 Prepared\nnew 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([900, 100], false, true), (true, true)));
-        let f = make("later-full", 1200, 100, "new 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([1200, 100], true, true), (false, false)));
-        // The carried programs: no first-stage file at all, the second-stage file alone grows. Every mix of one build
-        // (541) stays, at its first start and after.
-        let f = make("carried-first", 0, 541, "old 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([0, 541], false, false), (true, true)));
-        // A build's first start with no room left in the second-stage file for its own.
-        let f = make("carried-first-big", 0, 900, "old 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([0, 900], true, false), (false, false)));
-        // A later start: left alone up to the second stage's own limit, afresh past it (the first stage's would not
-        // have told: 1100 is under 1150).
-        let f = make("carried-later", 0, 900, "new 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([0, 900], false, true), (true, true)));
-        let f = make("carried-later-full", 300, 1100, "new 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", None, room, full, own), there(&f)), (([300, 1100], true, true), (false, false)));
-        // No store yet.
-        assert_eq!(guard_store(&base.join("none"), "new 1", None, room, full, own), ([0, 0], false, false));
-        // An update whose programs file differs from the one the store was filled with, over the build before's every
-        // mix (562): started afresh at its first start, where it holds anyway (its walk then makes its own every mix,
-        // 562), and kept at every later start: one hold, not a second (the Dec 4 review, finding 7).
-        let (a, b) = (Some(0xA), Some(0xB));
-        let filled = |folder: &Path, with: u64| std::fs::write(folder.join("programs.txt"), format!("{with:016x}\n")).unwrap();
-        let programs = |folder: &Path| std::fs::read_to_string(folder.join("programs.txt")).ok();
-        let f = make("update-first", 0, 562, "old 1 Prepared\n");
-        filled(&f, 0xA);
-        assert_eq!((guard_store(&f, "new 1", b, room, full, own), there(&f)), (([0, 562], true, false), (false, false)));
-        assert_eq!(programs(&f).as_deref(), Some("000000000000000b\n"), "the fresh store is filled with this build's programs");
-        let f = make("update-later", 0, 562, "new 1 Prepared\n");
-        filled(&f, 0xB);
-        assert_eq!((guard_store(&f, "new 1", b, room, full, own), there(&f)), (([0, 562], false, true), (true, true)));
-        // An update that carries the same programs file (as 1.1 and 1.2 did): every mix kept, as before.
-        let f = make("same-programs", 0, 562, "old 1 Prepared\n");
-        filled(&f, 0xA);
-        assert_eq!((guard_store(&f, "new 1", a, room, full, own), there(&f)), (([0, 562], false, false), (true, true)));
-        // Not known what filled it (every Mac before the file was kept): the rule as before, and it is known from now.
-        let f = make("not-known", 0, 562, "old 1 Prepared\n");
-        assert_eq!((guard_store(&f, "new 1", b, room, full, own), there(&f)), (([0, 562], false, false), (true, true)));
-        assert_eq!(programs(&f).as_deref(), Some("000000000000000b\n"));
-        // Another programs file over a store that leaves room for its own: kept.
-        let f = make("update-small", 0, 400, "old 1 Prepared\n");
-        filled(&f, 0xA);
-        assert_eq!(guard_store(&f, "new 1", b, room, full, own), ([0, 400], false, false));
-        // A build with no programs file: nothing known kept.
-        assert_eq!(guard_store(&f, "new 1", None, room, full, own), ([0, 400], false, false));
-        assert_eq!(programs(&f), None);
-        std::fs::remove_dir_all(&base).unwrap();
     }
 }

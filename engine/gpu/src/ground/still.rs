@@ -499,7 +499,7 @@ fn ready(device: &wgpu::Device, worked: &Worked) -> Option<Ready> {
         .map(|[w, h]| {
             let row = (w * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
             let from = bytes;
-            bytes += u64::from(row) * u64::from(h);
+            bytes += (u64::from(row) * u64::from(h)).next_multiple_of(super::COPY_START);
             (from, row)
         })
         .collect();

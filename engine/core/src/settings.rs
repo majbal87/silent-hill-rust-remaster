@@ -17,6 +17,7 @@
 //! step, and the file it replaced comes back to the writer; if that is not the file the write was made from, a save
 //! landed while the write was under way, and the write is made again from it. A key the other program saved after the
 //! game's change was made keeps its value (the later change wins); every other key of its save stays as it saved it.
+//! Windows has no such swap: there the programs that save the file take turns (`turn`).
 
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -34,6 +35,27 @@ struct Kept {
     value: Option<String>,
     before: Option<String>,
     at: SystemTime,
+    /// The file in place when the change was made (`FileId`; none: no file).
+    #[cfg(windows)]
+    in_place: Option<FileId>,
+}
+
+/// Which write of a file this is, on Windows: the disk, the file's number on it, when it was written. Windows gives a
+/// file's time by a clock that moves up to 16 ms at a time, too coarse to tell a save just after a change of the game's
+/// from one just before it; the file that was in place at the change tells it exactly.
+#[cfg(windows)]
+type FileId = (u32, u64, u64);
+
+#[cfg(windows)]
+fn file_id(file: &std::fs::File) -> Option<FileId> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    let mut told = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: an open file's own handle, only asked.
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut told) }.ok()?;
+    let both = |high: u32, low: u32| u64::from(high) << 32 | u64::from(low);
+    Some((told.dwVolumeSerialNumber, both(told.nFileIndexHigh, told.nFileIndexLow), both(told.ftLastWriteTime.dwHighDateTime, told.ftLastWriteTime.dwLowDateTime)))
 }
 
 /// Keys kept, in the order kept.
@@ -149,7 +171,11 @@ impl Drop for Aside {
 fn add(waiting: &mut Pairs, pairs: Pairs) {
     for kept in pairs {
         match waiting.iter_mut().find(|w| w.key == kept.key) {
-            Some(w) => (w.value, w.at) = (kept.value, kept.at),
+            Some(w) => {
+                (w.value, w.at) = (kept.value, kept.at);
+                #[cfg(windows)]
+                (w.in_place = kept.in_place);
+            }
             None => waiting.push(kept),
         }
     }
@@ -252,6 +278,8 @@ impl Settings {
     /// (`write_aside`), the write is handed over and this answers at once.
     pub fn keep_or_drop(&mut self, pairs: &[(&str, Option<&str>)]) -> io::Result<()> {
         let at = SystemTime::now();
+        #[cfg(windows)]
+        let in_place = std::fs::File::open(&self.path).ok().and_then(|file| file_id(&file));
         let mut kept = Pairs::with_capacity(pairs.len());
         for &(key, value) in pairs {
             let (key, value) = (key.trim().to_string(), value.map(|v| v.trim().to_string()));
@@ -260,7 +288,14 @@ impl Settings {
                 Some(value) => self.set(&key, value),
                 None => self.remove(&key),
             }
-            kept.push(Kept { key, value, before, at });
+            kept.push(Kept {
+                key,
+                value,
+                before,
+                at,
+                #[cfg(windows)]
+                in_place,
+            });
         }
         let pairs = kept;
         if let Some(aside) = &mut self.aside {
@@ -280,7 +315,23 @@ impl Settings {
 /// The file at `path` as found: its text, and when it was last written (none: the computer cannot tell).
 struct Found {
     text: String,
+    #[cfg_attr(windows, allow(dead_code))]
     at: Option<SystemTime>,
+    #[cfg(windows)]
+    id: Option<FileId>,
+}
+
+impl Found {
+    /// Written after the change `p` was made (false where the computer cannot tell).
+    #[cfg(not(windows))]
+    fn after(&self, p: &Kept) -> bool {
+        self.at.is_some_and(|at| at > p.at)
+    }
+    /// (Another than the file in place then.)
+    #[cfg(windows)]
+    fn after(&self, p: &Kept) -> bool {
+        self.id.is_some() && self.id != p.in_place
+    }
 }
 
 /// The file at `path` and when it was written, read from the one file (none: there is none).
@@ -292,7 +343,12 @@ fn read_found(path: &Path) -> io::Result<Option<Found>> {
     };
     let mut text = String::new();
     io::Read::read_to_string(&mut file, &mut text)?;
-    Ok(Some(Found { text, at: file.metadata().and_then(|m| m.modified()).ok() }))
+    Ok(Some(Found {
+        text,
+        at: file.metadata().and_then(|m| m.modified()).ok(),
+        #[cfg(windows)]
+        id: file_id(&file),
+    }))
 }
 
 /// `pairs` (each key once) written into the file at `path` as it is now: each line giving one of the keys takes its
@@ -305,6 +361,8 @@ fn keep_in_file(path: &Path, pairs: &[Kept], written: &mut Option<String>) -> io
     if let Some(folder) = folder {
         std::fs::create_dir_all(folder)?;
     }
+    #[cfg(windows)]
+    let _turn = turn(path);
     let mut part = path.to_path_buf().into_os_string();
     part.push(".part");
     let part = PathBuf::from(part);
@@ -350,8 +408,8 @@ fn keep_in_file(path: &Path, pairs: &[Kept], written: &mut Option<String>) -> io
 /// before it; none: the value the game knew before its change).
 fn merged(found: Option<&Found>, pairs: &[Kept], written: Option<&str>, made_from: Option<&str>) -> String {
     let text = found.map_or("", |f| f.text.as_str());
-    let theirs_at = found.filter(|f| Some(f.text.as_str()) != written).and_then(|f| f.at);
-    let (values, from) = match theirs_at {
+    let theirs = found.filter(|f| Some(f.text.as_str()) != written);
+    let (values, from) = match theirs {
         Some(_) => (parse(text), made_from.map(parse)),
         None => (BTreeMap::new(), None),
     };
@@ -362,7 +420,7 @@ fn merged(found: Option<&Found>, pairs: &[Kept], written: Option<&str>, made_fro
         };
         values.get(&p.key) != was
     };
-    let ours = |p: &&Kept| !theirs_at.is_some_and(|at| at > p.at && saved_by_them(p));
+    let ours = |p: &&Kept| !theirs.is_some_and(|f| f.after(p) && saved_by_them(p));
     let pairs: Vec<&Kept> = pairs.iter().filter(ours).collect();
     let value_of = |key: &str| pairs.iter().find(|p| p.key == key).map(|p| p.value.as_deref());
     let mut found_keys: Vec<&str> = Vec::new();
@@ -423,6 +481,9 @@ fn swap_in(part: &Path, path: &Path, expected: Option<&str>) -> io::Result<Swap>
     }
 }
 
+/// Windows cannot swap two names in one step: its own call for it (ReplaceFile) leaves an instant with no file in place,
+/// in which another program reads empty settings and saves those. A move over the old file never does, and the programs
+/// that save there take turns (`turn`).
 #[cfg(not(target_os = "macos"))]
 fn swap_in(part: &Path, path: &Path, expected: Option<&str>) -> io::Result<Swap> {
     moved_if_unchanged(part, path, expected)
@@ -439,6 +500,34 @@ fn moved_if_unchanged(part: &Path, path: &Path, expected: Option<&str>) -> io::R
     Ok(Swap::Moved(now))
 }
 
+/// The longest a save waits for its turn: a bound for a program that stands still in its own, never the pace.
+#[cfg(windows)]
+const TURN: Duration = Duration::from_secs(2);
+
+/// A program's turn at saving the settings file at `path`, from its reading of the file to its new one in place, on
+/// Windows, where a save cannot see what it replaces (`swap_in`): every program that saves there takes it, so none
+/// lands inside another's. A file beside it that one program at a time can hold and the system takes away when it is let
+/// go, also by a crash. None: no turn to be had (a folder that takes no file, another's never let go): saved without.
+#[cfg(windows)]
+pub fn turn(path: &Path) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+    use windows::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+    let mut name = path.to_path_buf().into_os_string();
+    name.push(".turn");
+    let until = Instant::now() + TURN;
+    loop {
+        match std::fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).custom_flags(FILE_FLAG_DELETE_ON_CLOSE.0).open(&name) {
+            Ok(held) => return Some(held),
+            // (Held by another, or just let go and not gone yet.)
+            Err(e) if Instant::now() < until && [ERROR_SHARING_VIOLATION, ERROR_ACCESS_DENIED].iter().any(|w| e.raw_os_error() == Some(w.0 as i32)) => {
+                std::thread::sleep(Duration::from_micros(200));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
 /// The folder flushed: a new name on the disk (as far as the disk lets a folder be flushed).
 fn flush_folder(folder: Option<&Path>) {
     if let Ok(dir) = std::fs::File::open(folder.unwrap_or(Path::new("."))) {
@@ -453,6 +542,8 @@ fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = folder {
         std::fs::create_dir_all(folder)?;
     }
+    #[cfg(windows)]
+    let _turn = turn(path);
     let mut part = path.to_path_buf().into_os_string();
     part.push(".part");
     let written = std::fs::File::create(&part)
@@ -608,8 +699,11 @@ mod tests {
     }
 
     /// SH Studio's save into the settings file, its own way (sh-studio port/studio/src/apply.rs `set_lines`, as the
-    /// final build's harness copies it): its own read, its line changed, a file beside it renamed into place.
+    /// final build's harness copies it): its own read, its line changed, a file beside it renamed into place. (On
+    /// Windows in its turn, as every program that saves there: `turn`.)
     fn studio_save(path: &Path, key: &str, value: &str) {
+        #[cfg(windows)]
+        let _turn = turn(path).expect("its turn");
         let old = std::fs::read_to_string(path).unwrap_or_default();
         let mut done = false;
         let mut text = String::new();

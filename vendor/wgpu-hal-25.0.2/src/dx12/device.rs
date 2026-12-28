@@ -1,5 +1,6 @@
 use std::{
     borrow::Cow,
+    cell::Cell,
     ffi, mem,
     num::NonZeroU32,
     ptr,
@@ -201,6 +202,9 @@ impl super::Device {
             null_rtv_handle,
             mem_allocator,
             dxc_container,
+            carried: crate::programs::Made::new(),
+            made: crate::programs::Made::new(),
+            by_text: crate::programs::Made::new(),
             counters: Default::default(),
         })
     }
@@ -260,7 +264,50 @@ impl super::Device {
         layout: &super::PipelineLayout,
         naga_stage: naga::ShaderStage,
         fragment_stage: Option<&crate::ProgrammableStage<super::ShaderModule>>,
+        carried: Option<&Cell<u32>>,
     ) -> Result<super::CompiledShader, crate::PipelineError> {
+        // (The Remaster: only the constants this entry point reaches, reads.rs; the stage from the programs file, or made
+        // once in a run, by a key of everything its text is made from, programs.rs. `carried`: where the stages from the
+        // file are counted; none, the file is not asked.)
+        let module = &stage.module;
+        let naga_module = &module.naga.module;
+        let constants = module.facts.constants(naga_module, naga_stage, stage.entry_point, stage.constants);
+        let fragment = fragment_stage.map(|f| (f.module.facts.id(&f.module.naga.module), f.entry_point));
+        let with = format_args!(
+            "{fragment:?} {} {:?} {:?}",
+            stage.zero_initialize_workgroup_memory, module.runtime_checks, layout.naga_options
+        );
+        let key = crate::programs::key(super::programs::SALT, module.facts.id(naga_module), naga_stage, stage.entry_point, &constants, with);
+        if let Some(count) = carried {
+            let held = self.carried.stage(key, || crate::programs::held(key, |_| Some(())).map(|(_, code)| code).ok_or(()));
+            if let Ok(code) = held {
+                crate::programs::loaded();
+                count.set(count.get() + 1);
+                return Ok(super::CompiledShader::Kept(code));
+            }
+        }
+        if crate::programs::dry() {
+            // (Its text listed once, nothing kept: a stand-in answers for the pipeline.)
+            if !crate::programs::listed(key) {
+                self.make_stage(stage, &constants, layout, naga_stage, fragment_stage, key)?;
+            }
+            return Ok(super::CompiledShader::Kept(Vec::new().into()));
+        }
+        self.made
+            .stage(key, || self.make_stage(stage, &constants, layout, naga_stage, fragment_stage, key))
+            .map(super::CompiledShader::Kept)
+    }
+
+    /// A stage's text written and compiled, as published (`key`: for the listing, programs.rs).
+    fn make_stage(
+        &self,
+        stage: &crate::ProgrammableStage<super::ShaderModule>,
+        constants: &naga::back::PipelineConstants,
+        layout: &super::PipelineLayout,
+        naga_stage: naga::ShaderStage,
+        fragment_stage: Option<&crate::ProgrammableStage<super::ShaderModule>>,
+        key: u128,
+    ) -> Result<Vec<u8>, crate::PipelineError> {
         use naga::back::hlsl;
 
         let frag_ep = fragment_stage
@@ -277,7 +324,7 @@ impl super::Device {
         let (module, info) = naga::back::pipeline_constants::process_overrides(
             &stage.module.naga.module,
             &stage.module.naga.info,
-            stage.constants,
+            constants,
         )
         .map_err(|e| crate::PipelineError::PipelineConstants(stage_bit, format!("HLSL: {e:?}")))?;
 
@@ -325,8 +372,15 @@ impl super::Device {
 
         let source_name = stage.module.raw_name.as_deref();
 
+        // (The Remaster: listed, and on a dry thread not compiled: programs.rs.)
+        crate::programs::dump(key, "hlsl", &source, &format!("{raw_ep}\n{full_stage}\n"));
+        if crate::programs::dry() {
+            return Ok(Vec::new());
+        }
+        let text = crate::programs::text_key(&[&source, raw_ep, &full_stage]);
+
         // Compile with DXC if available, otherwise fall back to FXC
-        let result = if let Some(ref dxc_container) = self.dxc_container {
+        let compile = || if let Some(ref dxc_container) = self.dxc_container {
             shader_compilation::compile_dxc(
                 self,
                 &source,
@@ -346,6 +400,7 @@ impl super::Device {
                 &full_stage,
             )
         };
+        let result = self.by_text.stage(text, || compile().map(|code| code.bytes().to_vec()));
 
         let log_level = if result.is_ok() {
             log::Level::Info
@@ -360,7 +415,264 @@ impl super::Device {
             naga_stage,
             source
         );
-        result
+        result.map(|code| code.to_vec())
+    }
+
+    /// (The Remaster) A pipeline made with the stages of the programs file and, where the PC makes none of them, once more
+    /// of stages made from their text (metal/device.rs does the same).
+    fn with_carried<P>(&self, make: impl Fn(Option<&Cell<u32>>) -> Result<P, crate::PipelineError>) -> Result<P, crate::PipelineError> {
+        let carried = Cell::new(0);
+        let made = make(crate::programs::reading().then_some(&carried));
+        let refused = match made {
+            Ok(_) if carried.get() > 0 && crate::programs::second_refused() => crate::PipelineError::Linkage(wgt::ShaderStages::NONE, "SH_PROGRAMS_SECOND=refuse".to_string()),
+            Err(e) if carried.get() > 0 => e,
+            made => return made,
+        };
+        crate::programs::not_made(carried.get(), &refused);
+        make(None)
+    }
+
+    /// `create_render_pipeline`'s body as published, its stages from the programs file counted in `carried`.
+    fn make_render_pipeline(
+        &self,
+        desc: &crate::RenderPipelineDescriptor<
+            super::PipelineLayout,
+            super::ShaderModule,
+            super::PipelineCache,
+        >,
+        carried: Option<&Cell<u32>>,
+    ) -> Result<super::RenderPipeline, crate::PipelineError> {
+        let (topology_class, topology) = conv::map_topology(desc.primitive.topology);
+        let mut shader_stages = wgt::ShaderStages::VERTEX;
+
+        let blob_vs = self.load_shader(
+            &desc.vertex_stage,
+            desc.layout,
+            naga::ShaderStage::Vertex,
+            desc.fragment_stage.as_ref(),
+            carried,
+        )?;
+        let blob_fs = match desc.fragment_stage {
+            Some(ref stage) => {
+                shader_stages |= wgt::ShaderStages::FRAGMENT;
+                Some(self.load_shader(stage, desc.layout, naga::ShaderStage::Fragment, None, carried)?)
+            }
+            None => None,
+        };
+
+        let mut vertex_strides = [None; crate::MAX_VERTEX_BUFFERS];
+        let mut input_element_descs = Vec::new();
+        for (i, (stride, vbuf)) in vertex_strides
+            .iter_mut()
+            .zip(desc.vertex_buffers)
+            .enumerate()
+        {
+            *stride = NonZeroU32::new(vbuf.array_stride as u32);
+            let (slot_class, step_rate) = match vbuf.step_mode {
+                wgt::VertexStepMode::Vertex => {
+                    (Direct3D12::D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0)
+                }
+                wgt::VertexStepMode::Instance => {
+                    (Direct3D12::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1)
+                }
+            };
+            for attribute in vbuf.attributes {
+                input_element_descs.push(Direct3D12::D3D12_INPUT_ELEMENT_DESC {
+                    SemanticName: windows::core::PCSTR(NAGA_LOCATION_SEMANTIC.as_ptr()),
+                    SemanticIndex: attribute.shader_location,
+                    Format: auxil::dxgi::conv::map_vertex_format(attribute.format),
+                    InputSlot: i as u32,
+                    AlignedByteOffset: attribute.offset as u32,
+                    InputSlotClass: slot_class,
+                    InstanceDataStepRate: step_rate,
+                });
+            }
+        }
+
+        let mut rtv_formats = [Dxgi::Common::DXGI_FORMAT_UNKNOWN;
+            Direct3D12::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT as usize];
+        for (rtv_format, ct) in rtv_formats.iter_mut().zip(desc.color_targets) {
+            if let Some(ct) = ct.as_ref() {
+                *rtv_format = auxil::dxgi::conv::map_texture_format(ct.format);
+            }
+        }
+
+        let bias = desc
+            .depth_stencil
+            .as_ref()
+            .map(|ds| ds.bias)
+            .unwrap_or_default();
+
+        let raw_rasterizer = Direct3D12::D3D12_RASTERIZER_DESC {
+            FillMode: conv::map_polygon_mode(desc.primitive.polygon_mode),
+            CullMode: match desc.primitive.cull_mode {
+                None => Direct3D12::D3D12_CULL_MODE_NONE,
+                Some(wgt::Face::Front) => Direct3D12::D3D12_CULL_MODE_FRONT,
+                Some(wgt::Face::Back) => Direct3D12::D3D12_CULL_MODE_BACK,
+            },
+            FrontCounterClockwise: match desc.primitive.front_face {
+                wgt::FrontFace::Cw => Foundation::FALSE,
+                wgt::FrontFace::Ccw => Foundation::TRUE,
+            },
+            DepthBias: bias.constant,
+            DepthBiasClamp: bias.clamp,
+            SlopeScaledDepthBias: bias.slope_scale,
+            DepthClipEnable: Foundation::BOOL::from(!desc.primitive.unclipped_depth),
+            MultisampleEnable: Foundation::BOOL::from(desc.multisample.count > 1),
+            ForcedSampleCount: 0,
+            AntialiasedLineEnable: false.into(),
+            ConservativeRaster: if desc.primitive.conservative {
+                Direct3D12::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON
+            } else {
+                Direct3D12::D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF
+            },
+        };
+
+        let raw_desc = Direct3D12::D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+            pRootSignature: unsafe {
+                borrow_optional_interface_temporarily(&desc.layout.shared.signature)
+            },
+            VS: blob_vs.create_native_shader(),
+            PS: match &blob_fs {
+                Some(shader) => shader.create_native_shader(),
+                None => Direct3D12::D3D12_SHADER_BYTECODE::default(),
+            },
+            GS: Direct3D12::D3D12_SHADER_BYTECODE::default(),
+            DS: Direct3D12::D3D12_SHADER_BYTECODE::default(),
+            HS: Direct3D12::D3D12_SHADER_BYTECODE::default(),
+            StreamOutput: Direct3D12::D3D12_STREAM_OUTPUT_DESC {
+                pSODeclaration: ptr::null(),
+                NumEntries: 0,
+                pBufferStrides: ptr::null(),
+                NumStrides: 0,
+                RasterizedStream: 0,
+            },
+            BlendState: Direct3D12::D3D12_BLEND_DESC {
+                AlphaToCoverageEnable: Foundation::BOOL::from(
+                    desc.multisample.alpha_to_coverage_enabled,
+                ),
+                IndependentBlendEnable: true.into(),
+                RenderTarget: conv::map_render_targets(desc.color_targets),
+            },
+            SampleMask: desc.multisample.mask as u32,
+            RasterizerState: raw_rasterizer,
+            DepthStencilState: match desc.depth_stencil {
+                Some(ref ds) => conv::map_depth_stencil(ds),
+                None => Default::default(),
+            },
+            InputLayout: Direct3D12::D3D12_INPUT_LAYOUT_DESC {
+                pInputElementDescs: if input_element_descs.is_empty() {
+                    ptr::null()
+                } else {
+                    input_element_descs.as_ptr()
+                },
+                NumElements: input_element_descs.len() as u32,
+            },
+            IBStripCutValue: match desc.primitive.strip_index_format {
+                Some(wgt::IndexFormat::Uint16) => {
+                    Direct3D12::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF
+                }
+                Some(wgt::IndexFormat::Uint32) => {
+                    Direct3D12::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF
+                }
+                None => Direct3D12::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
+            },
+            PrimitiveTopologyType: topology_class,
+            NumRenderTargets: desc.color_targets.len() as u32,
+            RTVFormats: rtv_formats,
+            DSVFormat: desc
+                .depth_stencil
+                .as_ref()
+                .map_or(Dxgi::Common::DXGI_FORMAT_UNKNOWN, |ds| {
+                    auxil::dxgi::conv::map_texture_format(ds.format)
+                }),
+            SampleDesc: Dxgi::Common::DXGI_SAMPLE_DESC {
+                Count: desc.multisample.count,
+                Quality: 0,
+            },
+            NodeMask: 0,
+            CachedPSO: Direct3D12::D3D12_CACHED_PIPELINE_STATE {
+                pCachedBlob: ptr::null(),
+                CachedBlobSizeInBytes: 0,
+            },
+            Flags: Direct3D12::D3D12_PIPELINE_STATE_FLAG_NONE,
+        };
+
+        let raw: Direct3D12::ID3D12PipelineState = if crate::programs::dry() {
+            Ok(super::programs::stand_in(self, &desc.layout.shared.signature)?)
+        } else {
+            profiling::scope!("ID3D12Device::CreateGraphicsPipelineState");
+            unsafe { self.raw.CreateGraphicsPipelineState(&raw_desc) }
+        }
+        .map_err(|err| crate::PipelineError::Linkage(shader_stages, err.to_string()))?;
+
+        unsafe { blob_vs.destroy() };
+        if let Some(blob_fs) = blob_fs {
+            unsafe { blob_fs.destroy() };
+        };
+
+        if let Some(label) = desc.label {
+            raw.set_name(label)?;
+        }
+
+        self.counters.render_pipelines.add(1);
+
+        Ok(super::RenderPipeline {
+            raw,
+            layout: desc.layout.shared.clone(),
+            topology,
+            vertex_strides,
+        })
+    }
+
+    /// `create_compute_pipeline`'s body as published, its stage from the programs file counted in `carried`.
+    fn make_compute_pipeline(
+        &self,
+        desc: &crate::ComputePipelineDescriptor<
+            super::PipelineLayout,
+            super::ShaderModule,
+            super::PipelineCache,
+        >,
+        carried: Option<&Cell<u32>>,
+    ) -> Result<super::ComputePipeline, crate::PipelineError> {
+        let blob_cs =
+            self.load_shader(&desc.stage, desc.layout, naga::ShaderStage::Compute, None, carried)?;
+
+        let pair = if crate::programs::dry() {
+            Ok(super::programs::stand_in(self, &desc.layout.shared.signature)?)
+        } else {
+            profiling::scope!("ID3D12Device::CreateComputePipelineState");
+            unsafe {
+                self.raw.CreateComputePipelineState(
+                    &Direct3D12::D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                        pRootSignature: borrow_optional_interface_temporarily(
+                            &desc.layout.shared.signature,
+                        ),
+                        CS: blob_cs.create_native_shader(),
+                        NodeMask: 0,
+                        CachedPSO: Direct3D12::D3D12_CACHED_PIPELINE_STATE::default(),
+                        Flags: Direct3D12::D3D12_PIPELINE_STATE_FLAG_NONE,
+                    },
+                )
+            }
+        };
+
+        unsafe { blob_cs.destroy() };
+
+        let raw: Direct3D12::ID3D12PipelineState = pair.map_err(|err| {
+            crate::PipelineError::Linkage(wgt::ShaderStages::COMPUTE, err.to_string())
+        })?;
+
+        if let Some(label) = desc.label {
+            raw.set_name(label)?;
+        }
+
+        self.counters.compute_pipelines.add(1);
+
+        Ok(super::ComputePipeline {
+            raw,
+            layout: desc.layout.shared.clone(),
+        })
     }
 
     pub fn raw_device(&self) -> &Direct3D12::ID3D12Device {
@@ -1637,6 +1949,7 @@ impl crate::Device for super::Device {
                 naga,
                 raw_name,
                 runtime_checks: desc.runtime_checks,
+                facts: Default::default(),
             }),
             crate::ShaderInput::SpirV(_) => {
                 panic!("SPIRV_SHADER_PASSTHROUGH is not enabled for this backend")
@@ -1659,184 +1972,7 @@ impl crate::Device for super::Device {
             super::PipelineCache,
         >,
     ) -> Result<super::RenderPipeline, crate::PipelineError> {
-        let (topology_class, topology) = conv::map_topology(desc.primitive.topology);
-        let mut shader_stages = wgt::ShaderStages::VERTEX;
-
-        let blob_vs = self.load_shader(
-            &desc.vertex_stage,
-            desc.layout,
-            naga::ShaderStage::Vertex,
-            desc.fragment_stage.as_ref(),
-        )?;
-        let blob_fs = match desc.fragment_stage {
-            Some(ref stage) => {
-                shader_stages |= wgt::ShaderStages::FRAGMENT;
-                Some(self.load_shader(stage, desc.layout, naga::ShaderStage::Fragment, None)?)
-            }
-            None => None,
-        };
-
-        let mut vertex_strides = [None; crate::MAX_VERTEX_BUFFERS];
-        let mut input_element_descs = Vec::new();
-        for (i, (stride, vbuf)) in vertex_strides
-            .iter_mut()
-            .zip(desc.vertex_buffers)
-            .enumerate()
-        {
-            *stride = NonZeroU32::new(vbuf.array_stride as u32);
-            let (slot_class, step_rate) = match vbuf.step_mode {
-                wgt::VertexStepMode::Vertex => {
-                    (Direct3D12::D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0)
-                }
-                wgt::VertexStepMode::Instance => {
-                    (Direct3D12::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1)
-                }
-            };
-            for attribute in vbuf.attributes {
-                input_element_descs.push(Direct3D12::D3D12_INPUT_ELEMENT_DESC {
-                    SemanticName: windows::core::PCSTR(NAGA_LOCATION_SEMANTIC.as_ptr()),
-                    SemanticIndex: attribute.shader_location,
-                    Format: auxil::dxgi::conv::map_vertex_format(attribute.format),
-                    InputSlot: i as u32,
-                    AlignedByteOffset: attribute.offset as u32,
-                    InputSlotClass: slot_class,
-                    InstanceDataStepRate: step_rate,
-                });
-            }
-        }
-
-        let mut rtv_formats = [Dxgi::Common::DXGI_FORMAT_UNKNOWN;
-            Direct3D12::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT as usize];
-        for (rtv_format, ct) in rtv_formats.iter_mut().zip(desc.color_targets) {
-            if let Some(ct) = ct.as_ref() {
-                *rtv_format = auxil::dxgi::conv::map_texture_format(ct.format);
-            }
-        }
-
-        let bias = desc
-            .depth_stencil
-            .as_ref()
-            .map(|ds| ds.bias)
-            .unwrap_or_default();
-
-        let raw_rasterizer = Direct3D12::D3D12_RASTERIZER_DESC {
-            FillMode: conv::map_polygon_mode(desc.primitive.polygon_mode),
-            CullMode: match desc.primitive.cull_mode {
-                None => Direct3D12::D3D12_CULL_MODE_NONE,
-                Some(wgt::Face::Front) => Direct3D12::D3D12_CULL_MODE_FRONT,
-                Some(wgt::Face::Back) => Direct3D12::D3D12_CULL_MODE_BACK,
-            },
-            FrontCounterClockwise: match desc.primitive.front_face {
-                wgt::FrontFace::Cw => Foundation::FALSE,
-                wgt::FrontFace::Ccw => Foundation::TRUE,
-            },
-            DepthBias: bias.constant,
-            DepthBiasClamp: bias.clamp,
-            SlopeScaledDepthBias: bias.slope_scale,
-            DepthClipEnable: Foundation::BOOL::from(!desc.primitive.unclipped_depth),
-            MultisampleEnable: Foundation::BOOL::from(desc.multisample.count > 1),
-            ForcedSampleCount: 0,
-            AntialiasedLineEnable: false.into(),
-            ConservativeRaster: if desc.primitive.conservative {
-                Direct3D12::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON
-            } else {
-                Direct3D12::D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF
-            },
-        };
-
-        let raw_desc = Direct3D12::D3D12_GRAPHICS_PIPELINE_STATE_DESC {
-            pRootSignature: unsafe {
-                borrow_optional_interface_temporarily(&desc.layout.shared.signature)
-            },
-            VS: blob_vs.create_native_shader(),
-            PS: match &blob_fs {
-                Some(shader) => shader.create_native_shader(),
-                None => Direct3D12::D3D12_SHADER_BYTECODE::default(),
-            },
-            GS: Direct3D12::D3D12_SHADER_BYTECODE::default(),
-            DS: Direct3D12::D3D12_SHADER_BYTECODE::default(),
-            HS: Direct3D12::D3D12_SHADER_BYTECODE::default(),
-            StreamOutput: Direct3D12::D3D12_STREAM_OUTPUT_DESC {
-                pSODeclaration: ptr::null(),
-                NumEntries: 0,
-                pBufferStrides: ptr::null(),
-                NumStrides: 0,
-                RasterizedStream: 0,
-            },
-            BlendState: Direct3D12::D3D12_BLEND_DESC {
-                AlphaToCoverageEnable: Foundation::BOOL::from(
-                    desc.multisample.alpha_to_coverage_enabled,
-                ),
-                IndependentBlendEnable: true.into(),
-                RenderTarget: conv::map_render_targets(desc.color_targets),
-            },
-            SampleMask: desc.multisample.mask as u32,
-            RasterizerState: raw_rasterizer,
-            DepthStencilState: match desc.depth_stencil {
-                Some(ref ds) => conv::map_depth_stencil(ds),
-                None => Default::default(),
-            },
-            InputLayout: Direct3D12::D3D12_INPUT_LAYOUT_DESC {
-                pInputElementDescs: if input_element_descs.is_empty() {
-                    ptr::null()
-                } else {
-                    input_element_descs.as_ptr()
-                },
-                NumElements: input_element_descs.len() as u32,
-            },
-            IBStripCutValue: match desc.primitive.strip_index_format {
-                Some(wgt::IndexFormat::Uint16) => {
-                    Direct3D12::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF
-                }
-                Some(wgt::IndexFormat::Uint32) => {
-                    Direct3D12::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF
-                }
-                None => Direct3D12::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
-            },
-            PrimitiveTopologyType: topology_class,
-            NumRenderTargets: desc.color_targets.len() as u32,
-            RTVFormats: rtv_formats,
-            DSVFormat: desc
-                .depth_stencil
-                .as_ref()
-                .map_or(Dxgi::Common::DXGI_FORMAT_UNKNOWN, |ds| {
-                    auxil::dxgi::conv::map_texture_format(ds.format)
-                }),
-            SampleDesc: Dxgi::Common::DXGI_SAMPLE_DESC {
-                Count: desc.multisample.count,
-                Quality: 0,
-            },
-            NodeMask: 0,
-            CachedPSO: Direct3D12::D3D12_CACHED_PIPELINE_STATE {
-                pCachedBlob: ptr::null(),
-                CachedBlobSizeInBytes: 0,
-            },
-            Flags: Direct3D12::D3D12_PIPELINE_STATE_FLAG_NONE,
-        };
-
-        let raw: Direct3D12::ID3D12PipelineState = {
-            profiling::scope!("ID3D12Device::CreateGraphicsPipelineState");
-            unsafe { self.raw.CreateGraphicsPipelineState(&raw_desc) }
-        }
-        .map_err(|err| crate::PipelineError::Linkage(shader_stages, err.to_string()))?;
-
-        unsafe { blob_vs.destroy() };
-        if let Some(blob_fs) = blob_fs {
-            unsafe { blob_fs.destroy() };
-        };
-
-        if let Some(label) = desc.label {
-            raw.set_name(label)?;
-        }
-
-        self.counters.render_pipelines.add(1);
-
-        Ok(super::RenderPipeline {
-            raw,
-            layout: desc.layout.shared.clone(),
-            topology,
-            vertex_strides,
-        })
+        self.with_carried(|carried| self.make_render_pipeline(desc, carried))
     }
 
     unsafe fn create_mesh_pipeline(
@@ -1862,42 +1998,7 @@ impl crate::Device for super::Device {
             super::PipelineCache,
         >,
     ) -> Result<super::ComputePipeline, crate::PipelineError> {
-        let blob_cs =
-            self.load_shader(&desc.stage, desc.layout, naga::ShaderStage::Compute, None)?;
-
-        let pair = {
-            profiling::scope!("ID3D12Device::CreateComputePipelineState");
-            unsafe {
-                self.raw.CreateComputePipelineState(
-                    &Direct3D12::D3D12_COMPUTE_PIPELINE_STATE_DESC {
-                        pRootSignature: borrow_optional_interface_temporarily(
-                            &desc.layout.shared.signature,
-                        ),
-                        CS: blob_cs.create_native_shader(),
-                        NodeMask: 0,
-                        CachedPSO: Direct3D12::D3D12_CACHED_PIPELINE_STATE::default(),
-                        Flags: Direct3D12::D3D12_PIPELINE_STATE_FLAG_NONE,
-                    },
-                )
-            }
-        };
-
-        unsafe { blob_cs.destroy() };
-
-        let raw: Direct3D12::ID3D12PipelineState = pair.map_err(|err| {
-            crate::PipelineError::Linkage(wgt::ShaderStages::COMPUTE, err.to_string())
-        })?;
-
-        if let Some(label) = desc.label {
-            raw.set_name(label)?;
-        }
-
-        self.counters.compute_pipelines.add(1);
-
-        Ok(super::ComputePipeline {
-            raw,
-            layout: desc.layout.shared.clone(),
-        })
+        self.with_carried(|carried| self.make_compute_pipeline(desc, carried))
     }
 
     unsafe fn destroy_compute_pipeline(&self, _pipeline: super::ComputePipeline) {

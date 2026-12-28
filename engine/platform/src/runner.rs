@@ -93,6 +93,10 @@ pub struct Picture<'a> {
 pub trait Draw {
     fn draw(&mut self, picture: Picture<'_>);
     fn handed_over(&mut self, _frame: &Frame) {}
+    /// The question the step's scene asks of its picture may be drawn now (`scene::Frame::sight`): once this round's
+    /// picture is handed to the screen, or before another step runs in the same round. The next step reads the answer,
+    /// so nothing of the game waits on when in the round it is asked, and the picture never waits for it.
+    fn asked(&mut self, _frame: &Frame) {}
     /// Whether the drawing can draw this step's scene now, nothing made for it (the window: a scene seen through the
     /// camera once every program its settings can ask is made, gpu `Renderer::ready_for`). Not yet: the scene is kept,
     /// offered again at each callback, no step runs meanwhile and the pictures go on as they were: the game stays on
@@ -179,6 +183,8 @@ impl Runner {
         self.counters.callback(at);
 
         let (mut ran, mut drew) = (0u32, 0u32);
+        // The newest scene's question is still to be asked (`Draw::asked`).
+        let mut ask = false;
         // A scene kept for the drawing: handed over once it is ready for it; until then no step runs (the clock, behind,
         // restarts from now at the next step, as after any stall) and the pictures go on as they were.
         if let Some(frame_at) = self.held {
@@ -191,6 +197,7 @@ impl Runner {
             self.held = None;
             self.frames.hand_over(&mut self.scene);
             draw.handed_over(self.frames.current());
+            ask = true;
             self.drew_at = [self.drew_at[1], Some(frame_at)];
             drew += 1;
         }
@@ -214,6 +221,9 @@ impl Runner {
                 }
                 self.counters.dropped(dropped);
             }
+            if std::mem::take(&mut ask) {
+                draw.asked(self.frames.current());
+            }
             self.pace.wait_frame();
             ran += 1;
             let stepped = game.step(GameFrame { pace: &mut self.pace, scene: &mut self.scene, pads: &self.pads });
@@ -224,6 +234,7 @@ impl Runner {
                 }
                 self.frames.hand_over(&mut self.scene);
                 draw.handed_over(self.frames.current());
+                ask = true;
                 self.drew_at = [self.drew_at[1], Some(frame_at)];
                 drew += 1;
                 own_picture = self.frames.current().asks_its_own_picture();
@@ -233,6 +244,9 @@ impl Runner {
 
         let t = self.blend_at(at.show_at);
         draw.draw(Picture { frames: &self.frames, t, show_at: at.show_at, new_step: drew > 0 });
+        if ask {
+            draw.asked(self.frames.current());
+        }
         Shown { game_frames: ran, drew, t }
     }
 

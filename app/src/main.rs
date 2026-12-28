@@ -80,6 +80,9 @@
 //! second). The window has no deadline of its own: the player's game never ends on its own, it closes when the player
 //! closes it. A test's window run asks for its end with `--deadline-secs` (every test run ends on its own).
 
+// Windows opens a console beside a program that does not say it has windows of its own.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod clear_maps;
 mod feel;
 mod first_open;
@@ -93,15 +96,15 @@ mod on_harry_made;
 mod play;
 mod previews;
 mod grounding;
-#[cfg(target_os = "macos")]
 mod readout;
 mod records;
 mod saves_import;
 mod uninstall;
+#[cfg(windows)]
+mod uninstall_program;
 mod watch;
 mod x_note;
 mod x_note_art;
-#[cfg(target_os = "macos")]
 mod window;
 
 use std::path::PathBuf;
@@ -114,10 +117,27 @@ const HEADLESS_DEADLINE: Duration = Duration::from_secs(10 * 60);
 const DEFAULT_WINDOW: [f64; 2] = [896.0, 672.0];
 
 fn main() {
+    // (The game's second process, which gives the controller back should the game die: controllers/win/let_go.rs.)
+    #[cfg(windows)]
+    if platform::controllers::win::let_go::served() {
+        return;
+    }
     if let Err(e) = run(std::env::args().skip(1).collect()) {
         eprintln!("[app] {e}");
+        #[cfg(windows)]
+        end(1);
         std::process::exit(1);
     }
+    #[cfg(windows)]
+    end(0);
+}
+
+/// The program's end once all of its own is saved and let go: the app folder let go first (`hold`), so the game started
+/// again meanwhile is not refused by one that is over.
+#[cfg(windows)]
+fn end(code: i32) {
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    platform::controllers::win::leave(code);
 }
 
 #[derive(Default)]
@@ -153,6 +173,13 @@ struct Args {
     bake_grounding: bool,
     pack_programs: Option<PathBuf>,
     check_programs: Option<PathBuf>,
+    compile_programs: Option<PathBuf>,
+    #[cfg(windows)]
+    uninstall: bool,
+    #[cfg(windows)]
+    finish_uninstall: Option<PathBuf>,
+    #[cfg(windows)]
+    after: u32,
 }
 
 fn parse(list: Vec<String>) -> Result<Args, String> {
@@ -183,6 +210,12 @@ fn parse(list: Vec<String>) -> Result<Args, String> {
         }
         if flag == "--list-saves" {
             a.list_saves = true;
+            continue;
+        }
+        // Windows' Settings > Apps: the app's own question, with no game (uninstall.rs).
+        #[cfg(windows)]
+        if flag == "--uninstall" {
+            a.uninstall = true;
             continue;
         }
         if flag == "--import-saves" {
@@ -223,6 +256,15 @@ fn parse(list: Vec<String>) -> Result<Args, String> {
             "--pack-programs" => a.pack_programs = Some(value.into()),
             // A programs file read back: every library stamped macOS 14.0, or what is not (gpu::programs::check).
             "--check-programs" => a.check_programs = Some(value.into()),
+            // Windows: a folder of listed programs compiled ahead (gpu::programs::compile); the Mac's are compiled by
+            // Xcode's metal (tools/pack-programs/compile.sh).
+            "--compile-programs" => a.compile_programs = Some(value.into()),
+            // The copy of the program that takes the app's own files away once process --after has ended
+            // (uninstall_program.rs; nothing else starts it).
+            #[cfg(windows)]
+            "--finish-uninstall" => a.finish_uninstall = Some(value.into()),
+            #[cfg(windows)]
+            "--after" => a.after = u32::try_from(number(&value)?).map_err(|_| format!("--after: too large: {value}"))?,
             "--readout" => {
                 let level = engine::window::Readout::ALL.into_iter().find(|r| r.key() == value);
                 a.readout = Some(level.ok_or_else(|| format!("--readout: off, simple or full: {value}"))?);
@@ -274,28 +316,37 @@ fn fullscreen(settings: &engine::settings::Settings) -> bool {
 
 /// The app's own folder.
 fn app_folder() -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME").ok_or("no home folder (HOME)")?;
-    Ok(PathBuf::from(home).join("Library").join("Application Support").join(APP_NAME))
+    platform::system::player_folder(APP_NAME)
 }
 
 fn run(list: Vec<String>) -> Result<(), String> {
     let mut a = parse(list)?;
+    #[cfg(windows)]
+    if let Some(folder) = &a.finish_uninstall {
+        return uninstall_program::finish(folder, a.after);
+    }
     // The programs file inside the app (gpu::programs): each drawing program's first compile stage, carried.
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(folder) = exe.parent()
+    if let Some(programs) = platform::system::carried("programs.pack") {
+        gpu::programs::carried(programs);
+    }
+    // A check's bundle names a folder of its own inside it (tools/dev-app.sh), taken as --app-dir's (which still
+    // wins) however its program is started. The player's app names none.
+    if a.app_dir.is_none()
+        && let Some(named) = platform::system::carried("app-dir.txt").and_then(|f| std::fs::read_to_string(f).ok())
+        && !named.trim().is_empty()
     {
-        gpu::programs::carried(folder.join("../Resources/programs.pack"));
-        // A check's bundle names a folder of its own inside it (tools/dev-app.sh), taken as --app-dir's (which still
-        // wins) however its program is started. The player's app names none.
-        if a.app_dir.is_none()
-            && let Ok(named) = std::fs::read_to_string(folder.join("../Resources/app-dir.txt"))
-            && !named.trim().is_empty()
-        {
-            a.app_dir = Some(PathBuf::from(named.trim()));
-        }
+        a.app_dir = Some(PathBuf::from(named.trim()));
     }
     if let Some(folder) = &a.pack_programs {
         println!("{}", gpu::programs::pack(folder, a.out.as_deref().ok_or("--pack-programs wants --out <file>")?)?);
+        return Ok(());
+    }
+    if let Some(folder) = &a.compile_programs {
+        #[cfg(windows)]
+        println!("{}", gpu::programs::compile(folder)?);
+        #[cfg(not(windows))]
+        return Err(format!("{}: compiled by Xcode's metal on the Mac (tools/pack-programs/compile.sh)", folder.display()));
+        #[cfg(windows)]
         return Ok(());
     }
     if let Some(file) = &a.check_programs {
@@ -306,13 +357,38 @@ fn run(list: Vec<String>) -> Result<(), String> {
     // the import of saves. A run without a window only reads. Those that write the app folder run one at a time: another
     // copy running on it is brought to the front, and this one quits (F74, F145).
     if !a.headless && !a.list_saves && !a.bake_grounding {
+        // Before anything is written: a new player's settings would start without the app's own.
+        #[cfg(windows)]
+        if !a.uninstall
+            && let Some(gone) = inside::not_whole()
+        {
+            platform::menu::name_app(APP_NAME);
+            eprintln!("[app] {gone} is not beside the program");
+            return not_whole(a.deadline);
+        }
         let app_dir = a.app_dir.clone().map_or_else(app_folder, Ok)?;
-        if let Err(other) = hold(&app_dir) {
+        let held = hold(&app_dir);
+        #[cfg(windows)]
+        let held = once_it_shows(held, &app_dir);
+        if let Err(other) = held {
             if a.import_saves.is_some() {
                 return Err(format!("{APP_NAME} is open (process {other}) on {}: quit it, then bring the saves in", app_dir.display()));
             }
+            #[cfg(windows)]
+            platform::menu::name_app(APP_NAME);
             open_already(other, &app_dir, a.deadline.is_some());
             return Ok(());
+        }
+        platform::system::keep_log(&app_dir);
+        #[cfg(windows)]
+        {
+            platform::menu::name_app(APP_NAME);
+            platform::keys::put_back_left(&app_dir);
+            if a.uninstall {
+                uninstall::chosen(&app_dir);
+                return Ok(());
+            }
+            name_records(&mut a);
         }
         inside::seed_settings(&app_dir);
     }
@@ -331,7 +407,7 @@ fn run(list: Vec<String>) -> Result<(), String> {
         // start of the app's own on its own folder, the disc given or not (the Efficient game's SH_DISC).
         let (app_dir, data) = (a.app_dir.clone().map_or_else(app_folder, Ok)?, records.clone());
         let swept = std::thread::Builder::new().name("leftovers".into()).spawn(move || {
-            for said in records::sweep(&app_dir, &data, &records::running) {
+            for said in records::sweep(&app_dir, &data, &platform::system::running) {
                 eprintln!("[app] {said}");
             }
         });
@@ -344,7 +420,7 @@ fn run(list: Vec<String>) -> Result<(), String> {
             if prepared {
                 grounding::step_beside(&records);
             }
-            return first_open(records, a.app_dir, a.deadline, disc);
+            return told(first_open(records, a.app_dir, a.deadline, disc), a.deadline);
         }
     }
     records::ready(disc.as_deref(), &records, a.records.is_none())?;
@@ -386,7 +462,50 @@ fn run(list: Vec<String>) -> Result<(), String> {
         return headless::run(&o);
     }
     grounding::step_beside(&records);
-    window(records, a.app_dir, a.deadline, own, disc)
+    told(window(records, a.app_dir, a.deadline, own, disc), a.deadline)
+}
+
+/// Why the game could not open or go on, told to the player where nobody reads the app's words (Windows; the Mac's
+/// first open says its own), unless a test's run asks for its end (`deadline`).
+fn told(ended: Result<(), String>, deadline: Option<Duration>) -> Result<(), String> {
+    if cfg!(windows)
+        && let Err(e) = &ended
+        && deadline.is_none()
+        && let Err(not) = platform::system::ask(&format!("{APP_NAME} could not go on"), e, &["OK"], None)
+    {
+        eprintln!("[app] the player not told: {not}");
+    }
+    ended
+}
+
+/// The program started without the files it came with (inside.rs `not_whole`), most likely from inside the zip: the
+/// player told what to do, unless a test's run asks for its end (`deadline`), and nothing started.
+#[cfg(windows)]
+fn not_whole(deadline: Option<Duration>) -> Result<(), String> {
+    let (headline, words) = (
+        "The game's folder is not whole",
+        "Some of the files that belong beside the game are missing. If you opened it from inside the zip, close the zip, right-click it and choose Extract All. Then open the new folder and start the game from there.\n\nIf you moved the game out of its folder, put it back, or unzip the download again.",
+    );
+    if deadline.is_none()
+        && let Err(not) = platform::system::ask(headline, words, &["OK"], None)
+    {
+        eprintln!("[app] the player not told: {not}");
+    }
+    Err(headline.into())
+}
+
+/// A DEVELOPER'S way to a prepared game while Windows has no first open's window: `records.txt` beside the program holds
+/// the folder of one, taken as --records (which still wins), read only, its saves and settings still the app folder's.
+/// No player's app carries it.
+#[cfg(windows)]
+fn name_records(a: &mut Args) {
+    if a.records.is_none()
+        && let Some(named) = platform::system::carried("records.txt").and_then(|f| std::fs::read_to_string(f).ok())
+        && !named.trim().is_empty()
+    {
+        eprintln!("[app] A DEVELOPER'S BUILD: the prepared game named by records.txt beside the program: {}", named.trim());
+        a.records = Some(PathBuf::from(named.trim()));
+    }
 }
 
 /// Whether the first open's window (first_open.rs) comes before the game at a start of the app's own (`own_start`):
@@ -407,6 +526,9 @@ fn own_start(a: &Args) -> bool {
 
 /// The file in the app folder that the one running copy holds (`hold`).
 const RUNNING: &str = "running.lock";
+/// Where its process number is written on Windows, whose lock lets nobody read the locked file (the Mac's: in it).
+#[cfg(windows)]
+const RUNNING_NUMBER: &str = "running.txt";
 
 /// The files held for as long as this copy runs (`hold`).
 static HELD: std::sync::Mutex<Vec<std::fs::File>> = std::sync::Mutex::new(Vec::new());
@@ -417,10 +539,12 @@ static HELD: std::sync::Mutex<Vec<std::fs::File>> = std::sync::Mutex::new(Vec::n
 /// number written in it; the system lets it go when the copy ends, also by a crash or a Force Quit, so it is never left
 /// behind. Another copy holding it: its process number (0: not told). A disk that keeps no locks: run as before.
 fn hold(app_dir: &std::path::Path) -> Result<(), u32> {
+    #[cfg(not(windows))]
     use std::io::{Read, Seek, Write};
     let path = app_dir.join(RUNNING);
     let opened = std::fs::create_dir_all(app_dir)
         .and_then(|_| std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path));
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut file = match opened {
         Ok(file) => file,
         Err(e) => {
@@ -430,7 +554,10 @@ fn hold(app_dir: &std::path::Path) -> Result<(), u32> {
     };
     match file.try_lock() {
         Ok(()) => {
+            #[cfg(not(windows))]
             let told = file.set_len(0).and_then(|_| file.rewind()).and_then(|_| write!(file, "{}", std::process::id()));
+            #[cfg(windows)]
+            let told = std::fs::write(app_dir.join(RUNNING_NUMBER), std::process::id().to_string());
             if let Err(e) = told {
                 eprintln!("[app] {}: {e}: this copy's number not written", path.display());
             }
@@ -438,8 +565,14 @@ fn hold(app_dir: &std::path::Path) -> Result<(), u32> {
             Ok(())
         }
         Err(std::fs::TryLockError::WouldBlock) => {
-            let mut text = String::new();
-            let _ = file.read_to_string(&mut text);
+            #[cfg(not(windows))]
+            let text = {
+                let mut text = String::new();
+                let _ = file.read_to_string(&mut text);
+                text
+            };
+            #[cfg(windows)]
+            let text = std::fs::read_to_string(app_dir.join(RUNNING_NUMBER)).unwrap_or_default();
             Err(text.trim().parse().unwrap_or(0))
         }
         Err(std::fs::TryLockError::Error(e)) => {
@@ -449,25 +582,36 @@ fn hold(app_dir: &std::path::Path) -> Result<(), u32> {
     }
 }
 
+/// `held`, or while the copy that holds the app folder has no window (it is ending, or only starting) what comes of it:
+/// it ends and this one goes on, or its window opens and is the one to bring to the front. Waited for `NO_WINDOW` at
+/// most.
+#[cfg(windows)]
+fn once_it_shows(mut held: Result<(), u32>, app_dir: &std::path::Path) -> Result<(), u32> {
+    const NO_WINDOW: Duration = Duration::from_secs(10);
+    let from = std::time::Instant::now();
+    while let Err(other) = held
+        && !platform::system::has_window(other)
+        && from.elapsed() < NO_WINDOW
+    {
+        std::thread::sleep(Duration::from_millis(50));
+        held = hold(app_dir);
+    }
+    held
+}
+
 /// Another copy (process `other`) runs on the app folder: brought to the front; if it cannot be, the player is told,
 /// unless a test's run asks for its end (`deadline`), which never waits for an answer.
-#[cfg(target_os = "macos")]
 fn open_already(other: u32, app_dir: &std::path::Path, deadline: bool) {
-    let shown = i32::try_from(other).is_ok_and(|pid| pid > 0 && platform::menu::bring_to_front(pid));
+    let shown = platform::system::bring_to_front(other);
     eprintln!("[app] {APP_NAME} is open already (process {other}) on {}: {}; this copy quits", app_dir.display(), if shown { "brought to the front" } else { "not found to bring to the front" });
     if !shown && !deadline {
-        let _ = platform::menu::ask(
+        let _ = platform::system::ask(
             &format!("{APP_NAME} is open already"),
             "Only one copy of it runs at a time, so your saves are never written twice. Find its window, or quit it and open the app again.",
             &["OK"],
             None,
         );
     }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn open_already(other: u32, app_dir: &std::path::Path, _deadline: bool) {
-    eprintln!("[app] {APP_NAME} is open already (process {other}) on {}: this copy quits", app_dir.display());
 }
 
 /// The import of the player's saves (and the extras they unlocked) and the list of the Remaster's saves: no disc,
@@ -489,26 +633,14 @@ fn saves(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 fn first_open(data: PathBuf, app_dir: Option<PathBuf>, deadline: Option<Duration>, disc: Option<PathBuf>) -> Result<(), String> {
     let app_dir = app_dir.map_or_else(app_folder, Ok)?;
     first_open::run(window::Options { data, app_dir, deadline }, None, disc)
 }
 
-#[cfg(not(target_os = "macos"))]
-fn first_open(data: PathBuf, _app_dir: Option<PathBuf>, _deadline: Option<Duration>, disc: Option<PathBuf>) -> Result<(), String> {
-    records::ready(disc.as_deref(), &data, true)
-}
-
-#[cfg(target_os = "macos")]
 fn window(data: PathBuf, app_dir: Option<PathBuf>, deadline: Option<Duration>, own: bool, disc: Option<PathBuf>) -> Result<(), String> {
     let app_dir = app_dir.map_or_else(app_folder, Ok)?;
     window::run(window::Options { data, app_dir, deadline }, own, disc)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn window(_data: PathBuf, _app_dir: Option<PathBuf>, _deadline: Option<Duration>, _own: bool, _disc: Option<PathBuf>) -> Result<(), String> {
-    Err("the window runs on the Mac only for now; --headless runs anywhere".into())
 }
 
 #[cfg(test)]
@@ -601,9 +733,13 @@ mod tests {
     fn the_sweep_leaves_what_a_running_process_writes() {
         let dir = std::env::temp_dir().join(format!("app-own-sweep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut ended = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let mut ended = std::process::Command::new(if cfg!(windows) { "whoami" } else { "/usr/bin/true" }).stdout(std::process::Stdio::null()).spawn().unwrap();
         ended.wait().unwrap();
-        let mut live = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let mut live = if cfg!(windows) {
+            std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap()
+        } else {
+            std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap()
+        };
         let (gone, writing, mine) = (format!("data.part-{}", ended.id()), format!("data.part-{}", live.id()), format!("data.part-{}", std::process::id()));
         for folder in ["data/maps", "saves", "on-harry", &format!("{gone}/banks"), &format!("{gone}/songs"), &format!("{gone}/streams"), &format!("{writing}/maps"), &format!("{mine}/maps")] {
             std::fs::create_dir_all(dir.join(folder)).unwrap();
@@ -612,7 +748,7 @@ mod tests {
         for f in ["data/converted.txt", "settings.txt", RUNNING] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
-        let said = records::sweep(&dir, &dir.join("data"), &records::running);
+        let said = records::sweep(&dir, &dir.join("data"), &platform::system::running);
         let _ = live.kill();
         let _ = live.wait();
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -633,7 +769,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let shown = [first_window(true, false, &dir), first_window(true, true, &dir), first_window(false, false, &dir), first_window(false, true, &dir)];
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(shown, [true, false, true, cfg!(target_os = "macos")], "no saves and no Skip yet: the Rust Remaster asks its question");
+        assert_eq!(shown, [true, false, true, true], "no saves and no Skip yet: the Rust Remaster asks its question");
     }
 
     /// The player's own start (the installed app gives no flags) asks for no end: only a run that gives

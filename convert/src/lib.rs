@@ -235,6 +235,31 @@ fn sweep_beside(data: &Path, running: &dyn Fn(u32) -> bool) -> Vec<String> {
     said
 }
 
+/// The folder `from` moved whole to `to` (nothing there), in one step.
+#[cfg(not(windows))]
+pub fn move_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
+/// The folder `from` moved whole to `to` (nothing there), in one step. Windows moves no folder while any program has a
+/// file of it open, and the player's antivirus opens each file just written for a moment: asked again until it is let
+/// go, for `HELD` at the most.
+#[cfg(windows)]
+pub fn move_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    const HELD: std::time::Duration = std::time::Duration::from_secs(20);
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+    const BUSY: [i32; 3] = [5, 32, 33];
+    let until = std::time::Instant::now() + HELD;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if e.raw_os_error().is_some_and(|n| BUSY.contains(&n)) && std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Builds `data` whole: `build` writes into a new folder beside it, which then takes `data`'s place (the earlier
 /// `data` removed after). On a failed build the new folder is removed and `data` is left as it was.
 fn build_in_place(data: &Path, build: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
@@ -250,11 +275,11 @@ fn build_in_place(data: &Path, build: impl FnOnce(&Path) -> Result<(), String>) 
     let _ = std::fs::remove_dir_all(&old);
     let had = data.exists();
     if had {
-        std::fs::rename(data, &old).map_err(|e| shown(data, e))?;
+        move_folder(data, &old).map_err(|e| shown(data, e))?;
     }
-    if let Err(e) = std::fs::rename(&part, data) {
+    if let Err(e) = move_folder(&part, data) {
         if had {
-            let _ = std::fs::rename(&old, data);
+            let _ = move_folder(&old, data);
         }
         return Err(shown(data, e));
     }
@@ -292,6 +317,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A folder with a file in it held open (an antivirus reading what was just written, say) moves once it is let go.
+    #[test]
+    fn a_folder_moves_once_its_files_are_let_go() {
+        let root = std::env::temp_dir().join(format!("sh-convert-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("from")).unwrap();
+        std::fs::write(root.join("from/a"), "a").unwrap();
+        let held = std::fs::File::open(root.join("from/a")).unwrap();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        move_folder(&root.join("from"), &root.join("to")).unwrap();
+        reader.join().unwrap();
+        assert!(root.join("to/a").exists() && !root.join("from").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// What reads cut hard left beside the data (a folder of a process that runs no longer) is removed; a running
     /// process's (another copy's), this process's, any other name, a file or a link, and the data itself are left; an
     /// earlier copy of the records is kept while no data stands beside it.
@@ -320,10 +363,14 @@ mod tests {
         assert_eq!(left, kept);
         make("data");
         std::fs::write(root.join("data.part-18"), "a file").unwrap();
+        // (A link is the Mac's alone here: making one on Windows needs rights a test has not.)
+        #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("data"), root.join("data.part-19")).unwrap();
         sweep(&data, &running);
         assert!(!root.join("data.old-17").exists(), "the earlier copy goes once data is there");
-        assert!(root.join("data").join("a").exists() && root.join("data.part-18").exists() && root.join("data.part-19").exists());
+        assert!(root.join("data").join("a").exists() && root.join("data.part-18").exists());
+        #[cfg(unix)]
+        assert!(root.join("data.part-19").exists());
         assert!(root.join("data.part-4242").exists() && root.join(&own_part).exists());
         let _ = std::fs::remove_dir_all(&root);
     }

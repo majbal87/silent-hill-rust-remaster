@@ -87,6 +87,12 @@ pub fn make_again(dir: &Path) {
     }
 }
 
+/// Whether `ready` has them to make (it takes seconds).
+#[cfg(windows)]
+pub fn wanted(dir: &Path, data: &Path) -> bool {
+    !is_current(dir, data) || dir.join(AGAIN).exists()
+}
+
 /// The finished pictures in `dir`, made from the game prepared under `data` unless they are there and none is known not
 /// to read.
 pub fn ready(dir: &Path, data: &Path) -> Result<(), Unmade> {
@@ -105,7 +111,7 @@ pub fn ready(dir: &Path, data: &Path) -> Result<(), Unmade> {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(shown(dir, e)),
             _ => {}
         }
-        std::fs::rename(&making, dir).map_err(|e| shown(dir, e))
+        convert::move_folder(&making, dir).map_err(|e| shown(dir, e))
     });
     if made.is_err() {
         let _ = std::fs::remove_dir_all(&making);
@@ -268,8 +274,8 @@ mod tests {
         std::fs::remove_dir_all(&app).unwrap();
     }
 
-    /// From a prepared game: every finished picture is, byte for byte, the owner's (sums.txt, checked by the Mac's own
-    /// shasum); a second start makes none again; another prepared game, or another list, does; and each made on its own
+    /// From a prepared game: every finished picture is, byte for byte, the owner's (sums.txt, checked by the
+    /// system's own shasum); a second start makes none again; another prepared game, or another list, does; and each made on its own
     /// is the same picture.
     #[test]
     #[ignore = "reads a prepared game: REMASTER_DATA=<folder>"]
@@ -280,7 +286,8 @@ mod tests {
         assert_eq!(names(&app), [FOLDER], "nothing else left");
         assert_eq!(names(&dir).len(), 48, "46 pictures, the stamp and the game's");
         std::fs::write(app.join("sums.txt"), SUMS).unwrap();
-        let shasum = std::process::Command::new("/usr/bin/shasum").args(["-a", "256", "-c", "../sums.txt"]).current_dir(&dir).output().unwrap();
+        let (program, args) = crate::on_harry_made::SHA256;
+        let shasum = std::process::Command::new(program).args(args).args(["-c", "../sums.txt"]).current_dir(&dir).output().unwrap();
         let said = String::from_utf8_lossy(&shasum.stdout);
         assert!(shasum.status.success(), "{said}");
         assert_eq!(said.lines().filter(|l| l.ends_with(": OK")).count(), 46, "{said}");
@@ -304,6 +311,7 @@ mod tests {
     }
 
     /// A damaged map of the prepared game: said as the game's, with its name, and nothing kept.
+    #[cfg(unix)]
     #[test]
     #[ignore = "reads a prepared game: REMASTER_DATA=<folder>"]
     fn a_damaged_map_is_said() {

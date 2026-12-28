@@ -60,6 +60,10 @@ pub(crate) fn listing_answers<R>(answer: Answer, run: impl FnOnce() -> R) -> R {
     run()
 }
 
+/// What a save's bytes may unpack to at the most (ours): a save can come from anyone, and a small file can be made to
+/// unpack to more than the computer's memory. A real one is some 4 KB (the owner's 71 saves: 4,018 bytes at the most).
+const MOST_BYTES: u64 = 256 * 1024;
+
 /// The game's inventory: its slots, those in use in a new game, the item of an empty slot.
 pub const INVENTORY_SLOTS: usize = 40;
 pub const NEW_GAME_SLOTS: u8 = 8;
@@ -229,7 +233,7 @@ impl Save {
 
     /// The record from our own named bytes. A field the bytes lack keeps its default, so an older save still reads.
     pub fn from_bytes(bytes: &[u8]) -> io::Result<Save> {
-        engine::named::decode(bytes)
+        engine::named::decode_within(bytes, MOST_BYTES)
     }
 }
 
@@ -494,5 +498,14 @@ mod tests {
         assert!(names.iter().any(|(n, v)| n == "save.health" && *v == Value::Int(81 << 12)));
         let items = names.iter().find(|(n, _)| n == "save.items").unwrap();
         assert_eq!(items.1.moment_text().split('_').count(), 80);
+    }
+
+    /// The largest save the game makes is far within what a save may unpack to.
+    #[test]
+    fn a_save_is_within_its_limit() {
+        let s = Save { story_flags: (0..4 * 1664).map(|f| f % 3 == 0).collect(), ..full() };
+        assert_eq!(Save::from_bytes(&s.to_bytes().unwrap()).unwrap(), s);
+        let too_much = Save { story_flags: vec![true; MOST_BYTES as usize], ..full() };
+        assert!(Save::from_bytes(&too_much.to_bytes().unwrap()).is_err());
     }
 }

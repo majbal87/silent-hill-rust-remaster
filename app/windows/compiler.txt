@@ -1,0 +1,13 @@
+# Microsoft's shader compiler, the one file of theirs the Windows app carries (dxcompiler.dll): Direct3D 12 makes a
+# program the carried programs file does not hold with it, on the player's PC.
+# Open source (the LLVM Release License, University of Illinois/NCSA): the package's own ReleaseNotes.md names
+# LICENSE-LLVM.txt for every file but one header, and its distributable_files.txt lists this file. The licence asks that
+# its text goes with a copy: app/windows/licences/DirectX Shader Compiler, from the makers' repository at this version's
+# tag (LICENSE.TXT, ThirdPartyNotices.txt; github.com/microsoft/DirectXShaderCompiler).
+# dxil.dll is not carried: since version 1.8.2505 the compiler checks and signs by itself, and the older ones' dxil.dll
+# came under Microsoft's own terms (the player to agree to them, the app's maker to stand in for Microsoft's costs).
+version=1.9.2602.24
+from=https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.9.2602.24/microsoft.direct3d.dxc.1.9.2602.24.nupkg
+package=4e4cef12283f7875a3602b9f5dc04f153c77cfa216559f58881305f59f8f7e2f
+file=build/native/bin/x64/dxcompiler.dll
+sha256=9b5e10ed756c461b4ec2c83a99f1d6ace20e97826e9c0b0e966b7b1cd6f2aec6

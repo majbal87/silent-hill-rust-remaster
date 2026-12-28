@@ -102,7 +102,7 @@ impl Live {
             read,
         };
         let spawned = std::thread::Builder::new().name("settings saved".into()).spawn(move || {
-            background();
+            platform::system::give_way();
             loop {
                 std::thread::sleep(EVERY);
                 if !f.look(&tx) {
@@ -120,25 +120,6 @@ impl Live {
     pub fn take(&self) -> Vec<Saved> {
         self.saves.try_iter().collect()
     }
-}
-
-/// The looking thread at the utility level (macOS): it never competes with the game, the sound or the window.
-fn background() {
-    #[cfg(target_os = "macos")]
-    {
-        // SAFETY: sets this thread's own quality of service; no other effect.
-        unsafe {
-            pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-const QOS_CLASS_UTILITY: u32 = 0x11;
-
-#[cfg(target_os = "macos")]
-unsafe extern "C" {
-    fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
 }
 
 #[cfg(test)]

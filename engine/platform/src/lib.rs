@@ -16,8 +16,9 @@
 //! 5. **Show**: the drawing presents on the screen's next refresh; one frame of delay where possible.
 //!
 //! `Runner` is that loop as plain logic, fed the screen's times, so it tests headless and gives the same answer every
-//! run. `Counters` is what the measuring (Part 4) reads. The Mac's screen clock and window are in `mac` (built, run
-//! only by the app, which asks before opening a window).
+//! run. `Counters` is what the measuring (Part 4) reads. The Mac's screen clock and window are in `mac`, Windows' in `win`
+//! (built, run only by the app, which asks before opening a window); what else the app needs of the computer (its folders,
+//! alerts, processes, fonts) has one face for every system, `system`.
 //!
 //! Fixed numbers here, who decided them:
 //! - The game frame and the most frames caught up: `engine::pace` (Version 1's pace and its rule after a stall). The
@@ -33,7 +34,9 @@ mod asks;
 pub mod controllers;
 mod counters;
 mod runner;
+pub mod system;
 mod timer;
+mod window;
 
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -41,8 +44,23 @@ pub mod mac;
 pub mod menu;
 #[cfg(target_os = "macos")]
 pub mod panel;
+#[cfg(windows)]
+pub mod win;
+#[cfg(windows)]
+#[path = "win_keys.rs"]
+pub mod keys;
+#[cfg(windows)]
+#[path = "win_menu.rs"]
+pub mod menu;
+#[cfg(windows)]
+#[path = "win_panel.rs"]
+pub mod panel;
+#[cfg(windows)]
+#[path = "win_seen.rs"]
+mod seen;
 
 pub use asks::WindowAsks;
 pub use counters::{Counters, Spread};
 pub use runner::{Callback, Controllers, Draw, Game, GameFrame, NoControllers, Picture, Runner, Shown, Stepped};
 pub use timer::Beat;
+pub use window::WindowOptions;

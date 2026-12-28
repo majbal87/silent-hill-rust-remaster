@@ -1,7 +1,7 @@
 // Silent Hill Rust Remaster. Copyright (C) 2026 Majbal87.
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The narrowing's proof against naga itself (vendor/wgpu-hal-25.0.2/src/metal/reads.rs, vendor/wgpu-hal-25.0.2.md).
+//! The narrowing's proof against naga itself (vendor/wgpu-hal-25.0.2/src/reads.rs, vendor/wgpu-hal-25.0.2.md).
 //!
 //! Each program is made only for the constants its entry point reaches, as `Reads` reads them from the module. Here
 //! naga is the judge, apart from that reading: for every module the renderer makes, every entry point and every
@@ -12,7 +12,7 @@
 //! the general way, or wrongly). The other constants' values are taken at their defaults and at several mixed values.
 //! Also counted: the constants `Reads` keeps that naga finds make no difference (none expected).
 
-#[path = "../../../vendor/wgpu-hal-25.0.2/src/metal/reads.rs"]
+#[path = "../../../vendor/wgpu-hal-25.0.2/src/reads.rs"]
 #[allow(dead_code)]
 mod reads;
 

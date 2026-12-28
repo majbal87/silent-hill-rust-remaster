@@ -261,6 +261,28 @@ pub(super) fn compile_dxc(
     full_stage: &str,
     dxc_container: &DxcContainer,
 ) -> Result<crate::dx12::CompiledShader, crate::PipelineError> {
+    let debug = device
+        .shared
+        .private_caps
+        .instance_flags
+        .contains(wgt::InstanceFlags::DEBUG);
+    let halves = device.features.contains(wgt::Features::SHADER_F16);
+    compile_text(dxc_container, source, source_name, raw_ep, stage_bit, full_stage, debug, halves)
+}
+
+/// (The Remaster: `compile_dxc` with what it asks of the device given, so the listed programs compile the same way with
+/// no device: programs.rs `compile_listed`.)
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compile_text(
+    dxc_container: &DxcContainer,
+    source: &str,
+    source_name: Option<&CStr>,
+    raw_ep: &str,
+    stage_bit: wgt::ShaderStages,
+    full_stage: &str,
+    debug: bool,
+    halves: bool,
+) -> Result<crate::dx12::CompiledShader, crate::PipelineError> {
     profiling::scope!("compile_dxc");
 
     let source_name = source_name.and_then(|cstr| cstr.to_str().ok());
@@ -290,17 +312,12 @@ pub(super) fn compile_dxc(
         compile_args.push(Dxc::DXC_ARG_SKIP_VALIDATION); // Disable implicit validation to work around bugs when dxil.dll isn't in the local directory.)
     }
 
-    if device
-        .shared
-        .private_caps
-        .instance_flags
-        .contains(wgt::InstanceFlags::DEBUG)
-    {
+    if debug {
         compile_args.push(Dxc::DXC_ARG_DEBUG);
         compile_args.push(Dxc::DXC_ARG_SKIP_OPTIMIZATIONS);
     }
 
-    if device.features.contains(wgt::Features::SHADER_F16) {
+    if halves {
         compile_args.push(windows::core::w!("-enable-16bit-types"));
     }
 

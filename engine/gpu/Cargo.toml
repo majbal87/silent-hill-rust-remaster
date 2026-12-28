@@ -15,9 +15,15 @@ name = "gpu"
 # and naga 30 are not).
 [dependencies]
 engine.workspace = true
-wgpu = { version = "=25.0.2", default-features = false, features = ["metal", "wgsl"] }
+wgpu = { version = "=25.0.2", default-features = false, features = ["wgsl"] }
 # The grounding's baked rooms' files (gpu::ground `write_room`, `read_room`).
 zstd.workspace = true
+
+# Each system's way to the card (device.rs `WAYS` names their order).
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "=25.0.2", default-features = false, features = ["metal"] }
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "=25.0.2", default-features = false, features = ["dx12", "vulkan"] }
 
 # PNG pictures of what the tests drew, saved only when ENGINE_GPU_PICTURES names a folder.
 [dev-dependencies]

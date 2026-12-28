@@ -275,6 +275,11 @@ pub mod api {
 }
 
 mod dynamic;
+/// The Remaster's own: the programs file, and which constants a stage reaches.
+#[cfg(any(metal, all(windows, any(dx12, vulkan))))]
+pub mod programs;
+#[cfg(any(metal, all(windows, any(dx12, vulkan))))]
+mod reads;
 
 pub(crate) use dynamic::impl_dyn_resource;
 pub use dynamic::{

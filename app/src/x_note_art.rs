@@ -89,9 +89,9 @@ impl Art {
     }
 }
 
-/// The system's font, semibold (SF Pro on a Mac); none: the notes are made without their word.
+/// The system's font, semibold (SF Pro on a Mac, Segoe UI on Windows); none: the notes are made without their word.
 fn load_font() -> Option<FontVec> {
-    ["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/HelveticaNeue.ttc"].iter().find_map(|path| {
+    platform::system::semibold_fonts().iter().find_map(|path| {
         let mut font = FontVec::try_from_vec_and_index(std::fs::read(path).ok()?, 0).ok()?;
         font.set_variation(b"wght", 590.0);
         Some(font)

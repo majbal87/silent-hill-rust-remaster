@@ -104,7 +104,15 @@ pub fn own_width(out: [u32; 2], bars: Option<SideBars>) -> u32 {
 /// The columns of an output of `out` pixels the game's picture is ever laid on with the settings `picture` (`bars`
 /// as `placed`): from the leftmost to past the rightmost of every screen of the game's (`GAME_SCREENS`). What is left
 /// of the first and from the second on is the bar beside the picture, whatever the game shows.
+///
+/// With Widescreen on, a window asked for bars: all its own width, which the 3D fills (`Renderer::wide_area`), whether
+/// it holds bars beside it or its screen had no room for them.
 pub fn columns(picture: &Picture, out: [u32; 2], bars: Option<SideBars>) -> [u32; 2] {
+    if picture.widescreen.on() && bars.is_some_and(|b| b.0 == out) {
+        let own = own_width(out, bars);
+        let left = (out[0] - own) / 2;
+        return [left, left + own];
+    }
     GAME_SCREENS.iter().fold([out[0], 0], |[left, right], &screen| {
         let (area, placing) = placed(picture, out, bars, screen);
         let [x, w] = placing.laid.map_or([area.x as u32, area.width as u32], |l| [l[0], l[2]]);
@@ -637,6 +645,12 @@ mod tests {
         assert_eq!(placed(&p, [2144, 1344], None, GAME_SCREENS[0]).1.laid, Some([112, 0, 1920, 1344]));
         assert_eq!(columns(&p, [2144, 1344], Some(([2144, 1344], 1792))), [272, 1872]);
         assert_eq!(columns(&Picture::PLAIN, [2704, 1696], None), [221, 2482], "native on his full screen: the 4:3");
+        // A window with Widescreen on and bars beside the wide picture: past all of it; with no room for them, no bar.
+        for resolution in [Resolution::Native, Resolution::Times(2)] {
+            let wide = Picture { resolution, widescreen: engine::picture::Widescreen::On, ..Picture::PLAIN };
+            assert_eq!(columns(&wide, [2992, 1344], Some(([2992, 1344], 2392))), [300, 2692]);
+            assert_eq!(columns(&wide, [2392, 1344], Some(([2392, 1344], 2392))), [0, 2392]);
+        }
     }
 
     /// Widescreen on below native, a finer picture (Clear Maps' maps, drawn at the pixels it is laid on): the game's

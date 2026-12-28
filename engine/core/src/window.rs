@@ -17,6 +17,9 @@
 
 use crate::settings::Settings;
 
+/// What the player's computer is called in the app's own words.
+pub const COMPUTER: &str = if cfg!(windows) { "PC" } else { "Mac" };
+
 /// The pictures a second: the screen's own rate, whatever screen the window is on, or at most so many (a screen that
 /// shows fewer shows its own).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

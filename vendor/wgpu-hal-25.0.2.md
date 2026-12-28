@@ -3,7 +3,8 @@
 This folder is wgpu-hal 25.0.2 exactly as published on crates.io (the registry's .cargo-ok marker left out), with three
 changes: the Metal device is no longer kept behind a lock, each program is made only for the pipeline constants its
 entry point reaches, and each program's first compile stage is read from a file the app carries where it holds it. The root Cargo.toml's [patch.crates-io] puts it in place of
-the published crate. Every other backend, and every other line, is the published crate's.
+the published crate. Since Dec 26 Windows' two backends (Direct3D 12 and Vulkan) have changes of their own too ("Windows",
+below). Every other backend, and every other line, is the published crate's.
 
 ## Why
 wgpu 25 kept one lock around the Metal device and held it for the whole of each call, a program's compile included.
@@ -39,13 +40,13 @@ what its stage does not reach. Here the same effect in its smallest form: before
 entry point cannot reach are left out (they keep the module's own defaults, in code the stage never runs); the text of
 everything the stage runs is as before.
 
-What a stage reaches is read from the module itself when it is made (src/metal/reads.rs: every `Override` expression of
+What a stage reaches is read from the module itself when it is made (src/reads.rs: every `Override` expression of
 the entry point and of every function it calls, through calls, global expressions, array sizes and the overrides'
 own defaults), never from a list. engine/gpu/tests/reads.rs proves it against naga for every module the renderer makes,
 every entry point and every constant: a constant that changes what the entry point uses is always kept (757 of the
 1,846 entry point and constant pairs; none kept that makes no difference).
 
-The lines: src/metal/reads.rs (new); mod.rs, `mod reads;` and the field `reads` of struct ShaderModule; device.rs,
+The lines: src/reads.rs (new; until Dec 26 src/metal/reads.rs); mod.rs, `use crate::reads;` and the field `reads` of struct ShaderModule; device.rs,
 create_shader_module fills it (`Reads::of` for a naga module, empty for Metal source), and load_shader narrows the
 constants (`stage.module.reads.narrow`) before process_overrides.
 
@@ -79,6 +80,26 @@ stage was loaded from the file (the Mac made no pipeline of it: the second compi
 stages from their text (`programs::not_made` says it once and counts them as not loaded). programs.rs: `reading`,
 `old_way_here` (the stages a thread made the published way though a file is read), SH_PROGRAMS_SECOND=refuse (a
 check: every pipeline of loaded stages taken as refused). What a key stands for is unchanged: the salt stays.
+
+## Windows (Dec 26)
+What the Mac's changes above share with Windows moved out of src/metal, as it was: src/reads.rs (which constants a stage
+reaches) and src/programs.rs (the programs file's form and reading, the counts, the listing); src/metal/programs.rs keeps
+the Mac's key and its library loading. The Mac's keys are the same (its salt stays).
+- src/dx12/programs.rs (new), device.rs, mod.rs: each stage's key is made from its Direct3D text (written by naga: about
+  half a millisecond), its entry point, its shader model and the compiler's options; the programs file holds the compiled
+  program (DXIL) by it, so with the file nothing is compiled on the player's PC; two pipelines asking one text in a run
+  share one compile. A file that makes no pipeline: once more from the text, as on the Mac. Without a file a first start
+  compiles for minutes (Microsoft's compiler takes 0.05 to 1 s a stage).
+- src/dx12/shader_compilation.rs: the compile of a text apart from the pipeline that wants it (`compile_text`), used by
+  the pack step too (`compile_listed`).
+- src/dx12/view.rs: the stencil read as a picture gives its value in the red channel, as WGSL says (Direct3D puts it in
+  green).
+- src/dx12/mod.rs: `PRESENT_INTERVAL`, how many refreshes each picture shown with the screen stays (the Frame Rate row).
+  Since Dec 27 configure() also says the pictures' colours each time (SetColorSpace1): a chain resized from an 8-bit
+  format to Rgba16Float kept the 8-bit one's, and the picture came out far too dark on the desktop (measured).
+- src/vulkan: on Windows the constants a stage does not reach left out, and each stage's SPIR-V written once a run.
+- Cargo.toml: zstd on Windows too. src/lib.rs: the two shared modules.
+gpu-allocator must be resolved with the same `windows` crate as wgpu-hal (0.58) in Cargo.lock; cargo picks an older one.
 
 ## When to drop it
 On moving wgpu to 28 or later: delete this folder and the [patch.crates-io] lines in the root Cargo.toml. Both changes

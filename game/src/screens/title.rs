@@ -562,7 +562,7 @@ fn made_words(made: ProgramsMade) -> &'static str {
     match made {
         ProgramsMade::Carried => "Carried_compilation",
         ProgramsMade::Partly => "Mixed_compilation",
-        ProgramsMade::OnThisMac => "Compiled_on_Mac",
+        ProgramsMade::OnThisMac => if cfg!(windows) { "Compiled_on_PC" } else { "Compiled_on_Mac" },
     }
 }
 
@@ -802,8 +802,8 @@ mod tests {
             };
             assert!(glyphs(&mut w, services).is_empty() && under_bar(&mut w, services).is_empty(), "neither known: nothing, in either place");
             w.programs_made = Some(ProgramsMade::OnThisMac);
-            assert_eq!(glyphs(&mut w, services).len(), "CompiledonMac".len(), "the words alone");
-            assert_eq!(under_bar(&mut w, services).len(), "CompiledonMac".len(), "the words alone under the bar");
+            assert_eq!(glyphs(&mut w, services).len(), "Compiledon".len() + engine::window::COMPUTER.len(), "the words alone");
+            assert_eq!(under_bar(&mut w, services).len(), "Compiledon".len() + engine::window::COMPUTER.len(), "the words alone under the bar");
             w.version = "1.0".parse().ok();
             w.programs_made = None;
             assert_eq!(glyphs(&mut w, services).len(), "Version1.0".len(), "the version alone");

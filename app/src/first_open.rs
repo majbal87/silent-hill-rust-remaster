@@ -33,6 +33,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::records::{Ended, Now};
+use engine::window::COMPUTER;
 
 /// What the window says while preparing: its line, its words, and the share of the part done (none: working, how far
 /// not known).
@@ -59,19 +60,19 @@ pub fn now_words(now: Now) -> (&'static str, String, Option<f64>) {
         Now::Rooms(done, of) => (
             "Preparing your game",
             format!(
-                "Working out the light and shade of every room once, on your Mac's graphics card, so nothing is worked out while you play.\n\nPart 2 of 2: the rooms, {done} of {of}."
+                "Working out the light and shade of every room once, on your {COMPUTER}'s graphics card, so nothing is worked out while you play.\n\nPart 2 of 2: the rooms, {done} of {of}."
             ),
             share(done, of),
         ),
         Now::Objects(_, 0) => (
             "Preparing your game",
-            "Working out the light and shade of every room once, on your Mac's graphics card, so nothing is worked out while you play.\n\nPart 2 of 2: finding the things standing in the rooms.".into(),
+            format!("Working out the light and shade of every room once, on your {COMPUTER}'s graphics card, so nothing is worked out while you play.\n\nPart 2 of 2: finding the things standing in the rooms."),
             None,
         ),
         Now::Objects(done, of) => (
             "Preparing your game",
             format!(
-                "Working out the light and shade of every room once, on your Mac's graphics card, so nothing is worked out while you play.\n\nPart 2 of 2: the things standing in the rooms, {}%.",
+                "Working out the light and shade of every room once, on your {COMPUTER}'s graphics card, so nothing is worked out while you play.\n\nPart 2 of 2: the things standing in the rooms, {}%.",
                 percent(done, of)
             ),
             share(done, of),
@@ -106,7 +107,11 @@ pub fn refusal_words(refusal: &convert::Refusal) -> (&'static str, String) {
         ),
         Refusal::Unopened(why) => (
             "The Remaster could not open the .bin beside this .cue",
-            "It isn't there under the name the .cue gives, or the Mac didn't let the Remaster read it. Choose the .bin file itself.",
+            if cfg!(windows) {
+                "It isn't there under the name the .cue gives, or Windows didn't let the Remaster read it. Choose the .bin file itself."
+            } else {
+                "It isn't there under the name the .cue gives, or the Mac didn't let the Remaster read it. Choose the .bin file itself."
+            },
             why,
         ),
         Refusal::Compressed(why) => (
@@ -188,8 +193,8 @@ const ROOM: &str = "about 2 GB";
 pub fn failed_words(why: &str) -> (&'static str, String) {
     if disk_full(why) {
         (
-            "Your Mac's disk is full",
-            format!("Preparing your game takes {ROOM} free, and nothing of it was kept. Make room on your Mac, then choose your game again.\n\nIf you report it: {why}"),
+            if cfg!(windows) { "Your PC's disk is full" } else { "Your Mac's disk is full" },
+            format!("Preparing your game takes {ROOM} free, and nothing of it was kept. Make room on your {COMPUTER}, then choose your game again.\n\nIf you report it: {why}"),
         )
     } else {
         (
@@ -202,10 +207,7 @@ pub fn failed_words(why: &str) -> (&'static str, String) {
 /// Whether a reason ends in the system's own words for a write that found no room on the disk (no space left on the
 /// device), as a failed write's reason gives them.
 fn disk_full(why: &str) -> bool {
-    #[cfg(target_os = "macos")]
-    return why.contains(&std::io::Error::from_raw_os_error(libc::ENOSPC).to_string());
-    #[cfg(not(target_os = "macos"))]
-    return false;
+    why.contains(&std::io::Error::from_raw_os_error(platform::system::DISK_FULL).to_string())
 }
 
 /// What the window says after the saves were brought in: its line, its words, and whether any save came (or was
@@ -250,9 +252,9 @@ pub fn bring_in(chosen: &[PathBuf], app_dir: &Path) -> Result<crate::saves_impor
 }
 
 /// Whether the first open's window comes before the game: the game is not prepared, or the saves question is still to
-/// be asked (the window is the Mac's).
+/// be asked.
 pub fn wanted(prepared: bool, app_dir: &Path) -> bool {
-    !prepared || (cfg!(target_os = "macos") && saves_wanted(app_dir))
+    !prepared || saves_wanted(app_dir)
 }
 
 /// The player's Skip at the saves question, kept in the app folder (a file of this name): the question is answered.
@@ -274,6 +276,12 @@ pub fn ask_for_saves(app_dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(app_dir)
         .and_then(|_| std::fs::write(&path, "Bring Saves… was chosen in the app's menu: the Remaster asks for the saves before the game.\n"))
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Bring Saves… was chosen and its question is still to come.
+#[cfg(windows)]
+fn saves_asked(app_dir: &Path) -> bool {
+    app_dir.join(ASKED).exists()
 }
 
 /// The saves question answered (saves brought in, or Skip): what the menu asked for is done, and a Skip is kept.
@@ -469,23 +477,35 @@ fn uninstall_way() -> crate::uninstall::Way {
 }
 
 /// What the first open's window says while it waits to uninstall the way `way`: its line and words.
-fn uninstalling_words(way: crate::uninstall::Way) -> (&'static str, &'static str) {
-    match way {
-        crate::uninstall::Way::Everything => {
-            ("Uninstalling", "Finishing the step under way, then the Remaster and everything it keeps on this Mac for you are removed.")
-        }
-        crate::uninstall::Way::KeepSaves => (
-            "Uninstalling",
-            "Finishing the step under way, then the Remaster and everything it keeps on this Mac for you are removed, all but your saves and settings.",
-        ),
-    }
+fn uninstalling_words(way: crate::uninstall::Way) -> (&'static str, String) {
+    let but = match way {
+        crate::uninstall::Way::Everything => "",
+        crate::uninstall::Way::KeepSaves => ", all but your saves and settings",
+    };
+    ("Uninstalling", format!("Finishing the step under way, then the Remaster and everything it keeps on this {COMPUTER} for you are removed{but}."))
 }
 
-#[cfg(target_os = "macos")]
-pub use mac::{add_to_menu, run};
+/// The game's window is open now.
+#[cfg(windows)]
+pub fn in_game() -> bool {
+    IN_GAME.load(std::sync::atomic::Ordering::Relaxed)
+}
 
-#[cfg(target_os = "macos")]
-mod mac {
+/// The buttons that choose the saves, and what the choosers take, a button each: files or folders. The Mac's chooser takes both at
+/// once; Windows' takes one kind at a time, so there are two. The folder comes first: a player with saves has a folder of
+/// them and means all of it (the owner, Dec 28: he pressed the first button, opened his saves folder and could bring one
+/// file; "it should import the entirety of the folder").
+#[cfg(not(windows))]
+const SAVES_CHOICES: [(&str, &str, bool); 1] = [("Choose Saves…", "Choose your save files, or the folder that holds them.", true)];
+#[cfg(windows)]
+const SAVES_CHOICES: [(&str, &str, bool); 2] =
+    [("Choose Folder…", "Choose the folder that holds your saves: all of them come in", true), ("Choose Files…", "Choose your save files", false)];
+
+#[cfg(windows)]
+pub use opened::maps;
+pub use opened::{add_to_menu, run};
+
+mod opened {
     use super::*;
     use platform::panel::{Answer, Bar, Panel};
 
@@ -527,11 +547,71 @@ mod mac {
         }
     }
 
+    /// The first open, then the game's window, on Windows (as the Mac's below, but the first open's window has its own
+    /// waits, before the game's window and its loop are there).
+    #[cfg(windows)]
+    pub fn run(o: crate::window::Options, unread: Option<String>, disc: Option<PathBuf>) -> Result<(), String> {
+        platform::menu::name_app(crate::APP_NAME);
+        let asks_saves = disc.is_none();
+        if asks_saves {
+            add_to_menu(o.app_dir.clone());
+        }
+        crate::uninstall::add_to_menu(o.app_dir.clone());
+        let mut unread = unread;
+        loop {
+            let mut panel = Panel::new(crate::APP_NAME, o.deadline)?;
+            let ready = unread.is_none() && crate::records::prepared(&o.data);
+            if !(ready || prepare(&mut panel, &o.data, &o.app_dir, unread.take(), disc.clone())) || (asks_saves && !saves(&mut panel, &o.app_dir)) {
+                eprintln!("[first open] the player quit before the game");
+                return Ok(());
+            }
+            if !maps(&mut Some(panel), &o) {
+                return Ok(());
+            }
+            match crate::window::play(o.clone()) {
+                Err(platform::win::Failed::Opening(e)) => {
+                    eprintln!("[first open] {e}: the game is prepared again from the disc");
+                    unread = Some(e);
+                }
+                ended => return ended.map_err(platform::win::Failed::why),
+            }
+        }
+    }
+
+    /// The paper maps' finer pictures made before the game's window opens, where they are not yet (a new player's, or one
+    /// who comes from a version without them): the app's window stays up for it, so something of the app is on the
+    /// screen until the game is. What becomes of them is said where the game opens (window.rs `paper_maps`). Bring
+    /// Saves… chosen meanwhile: its question comes then, before the game as its words say. The window goes with `panel`;
+    /// false: the player quit (what was being made is removed at the next start).
+    #[cfg(windows)]
+    pub fn maps(panel: &mut Option<Panel>, o: &crate::window::Options) -> bool {
+        let dir = o.app_dir.join(crate::made_maps::FOLDER);
+        if !crate::made_maps::wanted(&dir, &o.data) {
+            *panel = None;
+            return true;
+        }
+        if panel.is_none() {
+            *panel = Panel::new(crate::APP_NAME, o.deadline).inspect_err(|e| eprintln!("[first open] {e}")).ok();
+        }
+        let data = o.data.clone();
+        let making = std::thread::Builder::new().name("paper maps".into()).spawn(move || drop(crate::made_maps::ready(&dir, &data)));
+        let (Some(p), Ok(making)) = (panel.as_mut(), making) else { return true };
+        p.show_working("Preparing your game", "Drawing the paper maps, the last step. This happens once, then the game starts.", Bar::Waiting, &[QUIT]);
+        let answer = p.wait(|_| !making.is_finished());
+        if answer != Answer::Done {
+            eprintln!("[first open] while the paper maps are made: {answer:?}");
+        }
+        let goes_on = answer == Answer::Done && (!saves_asked(&o.app_dir) || saves(p, &o.app_dir));
+        *panel = None;
+        goes_on
+    }
+
     /// The first open, then the game's window (window.rs), on the app's one event loop. `unread`: the game prepared
     /// did not read at this open (why: window.rs `run`), so it is prepared again from the disc, said. A game that does
     /// not read once the first open is done (prepared now, or prepared before and come for its saves question) is said
     /// and prepared again the same way, never closed on without a word. `disc`: the disc given (the Efficient game's
     /// SH_DISC, or --disc), read without asking while the game needs it; then no saves question (the module's words).
+    #[cfg(target_os = "macos")]
     pub fn run(o: crate::window::Options, unread: Option<String>, disc: Option<PathBuf>) -> Result<(), String> {
         platform::menu::name_app(crate::APP_NAME);
         platform::mac::run_window_after(move || {
@@ -608,7 +688,7 @@ mod mac {
                 if UNINSTALL.load(std::sync::atomic::Ordering::Relaxed) {
                     work.stop();
                     let (line, words) = uninstalling_words(uninstall_way());
-                    p.show(line, words, Bar::Waiting, &[]);
+                    p.show(line, &words, Bar::Waiting, &[]);
                 } else if let Some(now) = work.now() {
                     let (line, words, share) = now_words(now);
                     p.show_working(line, &words, share.map_or(Bar::Waiting, Bar::Share), &[QUIT]);
@@ -664,7 +744,7 @@ mod mac {
     fn uninstall_once_stopped(panel: &mut Panel, work: Work, app_dir: &Path) -> ! {
         let way = uninstall_way();
         let (line, words) = uninstalling_words(way);
-        panel.show(line, words, Bar::Waiting, &[]);
+        panel.show(line, &words, Bar::Waiting, &[]);
         let ended = work.stop_and_end(|w| {
             panel.wait(|_| w.running());
             if panel.past_deadline() {
@@ -685,20 +765,23 @@ mod mac {
             return true;
         }
         let (mut line, mut words) = question_words(has_saves(&folder));
-        let mut button = "Choose Saves…";
+        let first: Vec<&str> = SAVES_CHOICES.iter().map(|c| c.0).chain(["Skip"]).collect();
+        // (With the one button, a choice that brought nothing in is asked for "Again".)
+        let again = if SAVES_CHOICES.len() == 1 { vec![CHOOSE_AGAIN, "Skip"] } else { first.clone() };
+        let mut buttons = &first;
         loop {
-            panel.show(line, &words, Bar::None, &[button, "Skip"]);
+            panel.show(line, &words, Bar::None, buttons);
             let answer = panel.ask();
             eprintln!("[first open] the saves question: {answer:?}");
-            match answer {
-                Answer::Pressed(0) => {}
+            let (_, message, folders) = match answer {
+                Answer::Pressed(n) if n < SAVES_CHOICES.len() => SAVES_CHOICES[n],
                 Answer::Pressed(_) => {
                     answered(app_dir, true);
                     return true;
                 }
                 _ => return false,
-            }
-            let Some(chosen) = panel.choose("Choose your save files, or the folder that holds them.", "Bring In", true, true) else { continue };
+            };
+            let Some(chosen) = panel.choose(message, "Bring In", folders, true) else { continue };
             if chosen.is_empty() {
                 continue;
             }
@@ -719,7 +802,7 @@ mod mac {
                         }
                         // (Bring Saves… chosen again meanwhile: the question once more.)
                         (line, words) = question_words(true);
-                        button = "Choose Saves…";
+                        buttons = &first;
                         continue;
                     }
                     (line, words) = (l, w);
@@ -730,7 +813,7 @@ mod mac {
                     words = format!("{}\n\nIf you report it: {e}", again_words(has_saves(&folder)));
                 }
             }
-            button = CHOOSE_AGAIN;
+            buttons = &again;
         }
     }
 }
@@ -889,9 +972,9 @@ mod tests {
     /// A write that found the disk full says so and the room the game takes; any other failure is said as before.
     #[test]
     fn a_full_disk_is_said() {
-        let full = format!("/x/data.part-1/tables: {}", std::io::Error::from_raw_os_error(libc::ENOSPC));
+        let full = format!("/x/data.part-1/tables: {}", std::io::Error::from_raw_os_error(platform::system::DISK_FULL));
         let (line, words) = failed_words(&full);
-        assert_eq!(line, "Your Mac's disk is full");
+        assert_eq!(line, format!("Your {COMPUTER}'s disk is full"));
         assert!(words.contains("about 2 GB") && words.ends_with(&full), "{words}");
         let (line, words) = failed_words("/x/data.part-1/tables: Input/output error (os error 5)");
         assert_eq!(line, "Preparing stopped");
@@ -918,7 +1001,7 @@ mod tests {
         for f in &made[6..] {
             assert!(dir.join(f).join("x").exists(), "{f} kept");
         }
-        assert!(crate::records::running(std::process::id()), "this process runs");
+        assert!(platform::system::running(std::process::id()), "this process runs");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

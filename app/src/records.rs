@@ -180,21 +180,6 @@ pub fn sweep(app_dir: &Path, data: &Path, running: &dyn Fn(u32) -> bool) -> Vec<
     said
 }
 
-/// Whether the process numbered `pid` runs now: the system asked with a signal of none (nothing sent), a process
-/// there, or one of another user's (not ours to signal), is running.
-#[cfg(target_os = "macos")]
-pub fn running(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else { return true };
-    // SAFETY: kill with signal 0 sends nothing; it only asks whether the process is there.
-    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) }
-}
-
-/// Elsewhere every process is taken as running: nothing is swept.
-#[cfg(not(target_os = "macos"))]
-pub fn running(_pid: u32) -> bool {
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,7 +269,7 @@ mod tests {
             assert!(left.is_empty(), "nothing left: {left:?}");
         }
         let (line, _) = crate::first_open::failed_words("the sound set: No space left on device (os error 28)");
-        assert_eq!(line, "Your Mac's disk is full", "a set not made for want of room said as such");
+        assert!(line.ends_with("'s disk is full"), "{line}: a set not made for want of room said as such");
     }
 
     /// An older version's install (`OLD_APP`: an app folder made by the caller, as 1.4's: prepared records under

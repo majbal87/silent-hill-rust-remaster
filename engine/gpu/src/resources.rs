@@ -84,12 +84,12 @@ pub struct Corner {
 
 impl Corner {
     pub fn write(&self, out: &mut Vec<u8>) {
-        for v in self.position.iter().chain(&self.normal).chain(&self.place) {
-            out.extend_from_slice(&v.to_le_bytes());
+        let mut words = [[0u8; 4]; CORNER_BYTES as usize / 4];
+        let floats = self.position.iter().chain(&self.normal).chain(&self.place).map(|v| v.to_le_bytes());
+        for (word, v) in words.iter_mut().zip(floats.chain([self.shade, self.bone.to_le_bytes(), self.stack.to_le_bytes()])) {
+            *word = v;
         }
-        out.extend_from_slice(&self.shade);
-        out.extend_from_slice(&self.bone.to_le_bytes());
-        out.extend_from_slice(&self.stack.to_le_bytes());
+        out.extend_from_slice(words.as_flattened());
     }
 }
 
@@ -730,6 +730,20 @@ impl Resources {
     /// How many meshes, pictures and skeletons have been put on the card so far (each once).
     pub fn uploads(&self) -> u64 {
         self.uploads
+    }
+
+    /// Mesh `id` and every picture its materials name are in, as far as they ever will be (one that is missing counts).
+    pub fn mesh_in(&self, id: MeshId) -> bool {
+        match &self.meshes[id.0 as usize] {
+            Slot::Wanted => false,
+            Slot::Missing => true,
+            Slot::Ready(m) => m.materials.iter().filter_map(|m| m.picture).all(|p| self.picture_in(p)),
+        }
+    }
+
+    /// Picture `id` is in, as far as it ever will be (one that is missing counts).
+    pub fn picture_in(&self, id: PictureId) -> bool {
+        !matches!(self.pictures[id.0 as usize], Slot::Wanted)
     }
 
     /// How many records are asked for and not in yet.
@@ -1578,8 +1592,26 @@ pub(crate) const PLANE_CELL: f32 = IN_PLANE * 4.0;
 
 /// Where a plane is looked up: its way to a 64th and its offset to `PLANE_CELL`.
 pub(crate) fn plane_key(normal: [f32; 3], offset: f32) -> [i32; 4] {
-    let n = normal.map(|v| (v * 64.0).round() as i32);
-    [n[0], n[1], n[2], (offset / PLANE_CELL).floor() as i32]
+    let n = normal.map(|v| nearest_whole(v * 64.0));
+    [n[0], n[1], n[2], offset_cell(offset)]
+}
+
+/// The offset's part of `plane_key`.
+pub(crate) fn offset_cell(offset: f32) -> i32 {
+    whole_below(offset / PLANE_CELL)
+}
+
+/// `v.round() as i32`, for every `v`. (Spelled out: a processor asked for no more than Windows asks of every PC rounds by
+/// a call to a library, many times the work, and an effect's planes ask it a dozen times.)
+fn nearest_whole(v: f32) -> i32 {
+    // (The number just under a half, so what lies just under a half itself is not carried up by the sum.)
+    (v + 0.5f32.next_down().copysign(v)) as i32
+}
+
+/// `v.floor() as i32`, for every `v` (as `nearest_whole`).
+fn whole_below(v: f32) -> i32 {
+    let toward_zero = v as i32;
+    toward_zero.saturating_sub(i32::from(toward_zero as f32 > v))
 }
 
 /// Whether two triangles of one plane overlap (not only touch): their corners on the plane's two widest axes, each
@@ -2350,12 +2382,18 @@ fn upload_texels(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::Bind
         padded.resize(whole, 0);
         padded.into()
     };
-    queue.write_texture(
-        texture.as_image_copy(),
-        &texels,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
-        size,
-    );
+    // Every layer in one write; one write a layer where the second would start at a place the card copies from none
+    // (`COPY_START`: Direct3D 12, a height wgpu's rows make no multiple of; it then waited without end).
+    let layer = u64::from((width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)) * u64::from(height);
+    let each = if layer.is_multiple_of(crate::ground::COPY_START) { layers } else { 1 };
+    for first in (0..layers).step_by(each as usize) {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: 0, y: 0, z: first }, ..texture.as_image_copy() },
+            &texels,
+            wgpu::TexelCopyBufferLayout { offset: u64::from(first) * u64::from(width * height * 4), bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
+            wgpu::Extent3d { depth_or_array_layers: each, ..size },
+        );
+    }
     let view = texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
@@ -2380,6 +2418,20 @@ impl GpuPicture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The whole numbers a plane is looked up by are the library's, over numbers of every size, halves and their neighbours.
+    #[test]
+    fn whole_numbers_are_the_library_s() {
+        let halves = (-300..300).flat_map(|n| {
+            let v = n as f32 * 0.5;
+            [v, v.next_up(), v.next_down()]
+        });
+        // (All 2^32 were compared once, Dec 27, 2026: none differs.)
+        for v in halves.chain((0..=u32::MAX).step_by(65_521).map(f32::from_bits)) {
+            assert_eq!(nearest_whole(v), v.round() as i32, "{v}");
+            assert_eq!(whole_below(v), v.floor() as i32, "{v}");
+        }
+    }
 
     fn mesh(corners: usize, indices: Vec<u32>, parts: &[(u32, u32)]) -> Mesh {
         let parts = parts.iter().map(|&(first, count)| MeshPart { material: 0, first, count, group: 0, behind: 0 }).collect();

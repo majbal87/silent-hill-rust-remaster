@@ -361,6 +361,61 @@ fn each_step_hands_its_own_scene_over_before_the_next() {
     }
 }
 
+/// The question a step's scene asks of its picture (`Draw::asked`) is asked once a step, of the step's own scene, before
+/// the next step runs, and after the picture of its round where no other step runs in it: the picture never waits for it.
+#[test]
+fn each_steps_question_is_asked_after_the_picture_and_before_the_next_step() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Event {
+        Drew(u32),
+        /// A game frame between two pictures of the game's.
+        Same,
+        Pictured,
+        Asked(f32),
+    }
+    type Log = Rc<RefCell<Vec<Event>>>;
+    struct Logged(Stand, Log);
+    impl Game for Logged {
+        fn step(&mut self, f: GameFrame<'_>) -> Stepped {
+            let stepped = self.0.step(f);
+            self.1.borrow_mut().push(if stepped == Stepped::Drew { Event::Drew(self.0.ticks) } else { Event::Same });
+            stepped
+        }
+    }
+    struct Drawing(Log);
+    impl platform::Draw for Drawing {
+        fn draw(&mut self, _picture: Picture<'_>) {
+            self.0.borrow_mut().push(Event::Pictured);
+        }
+        fn asked(&mut self, frame: &Frame) {
+            self.0.borrow_mut().push(Event::Asked(frame.camera.world.translation[0]));
+        }
+    }
+    for at in [screen(30.0, 60.0, ns(8_000_000)), screen(120.0, 60.0, ns(8_000_000)), irregular(4_000)] {
+        let log = Log::default();
+        let (mut runner, mut game, mut drawing) = (Runner::new(), Logged(Stand::new(2), log.clone()), Drawing(log.clone()));
+        for &cb in &at {
+            let from = log.borrow().len();
+            runner.frame(cb, &mut NoControllers, &mut game, &mut drawing);
+            let round = log.borrow()[from..].to_vec();
+            let (mut want, mut ask) = (Vec::new(), None);
+            for &step in round.iter().filter(|e| matches!(e, Event::Drew(_) | Event::Same)) {
+                want.extend(ask.take());
+                want.push(step);
+                if let Event::Drew(t) = step {
+                    ask = Some(Event::Asked(t as f32));
+                }
+            }
+            want.push(Event::Pictured);
+            want.extend(ask);
+            assert_eq!(round, want);
+        }
+        assert!(game.0.ticks > 100);
+    }
+}
+
 /// A step that asks for its own picture (its 3D picture kept: `Kept::Keep`; its own picture laid over itself, its
 /// camera having cut: `Feedback::own`) is drawn, whatever the screen's rate: at Frame Rate 30 two steps run at a
 /// callback in a scene (a tick every game frame), and such a step is never the first of the two, left undrawn. The

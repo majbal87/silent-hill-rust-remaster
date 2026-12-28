@@ -18,9 +18,16 @@ import sys
 
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 whole = hashlib.sha256()
+
+
+def inside(path):
+    """A path in the tree, written as on the Mac on every system: the number is of the source, not of the system."""
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
 count = 0
-for top in ["engine/gpu/src"] + sorted(os.path.relpath(p, root) for p in glob.glob(os.path.join(root, "vendor/wgpu-hal-*/src"))):
-    files = sorted(os.path.relpath(os.path.join(d, n), root) for d, _, names in os.walk(os.path.join(root, top)) for n in names if n.endswith((".rs", ".wgsl")))
+for top in ["engine/gpu/src"] + sorted(inside(p) for p in glob.glob(os.path.join(root, "vendor/wgpu-hal-*/src"))):
+    files = sorted(inside(os.path.join(d, n)) for d, _, names in os.walk(os.path.join(root, top)) for n in names if n.endswith((".rs", ".wgsl")))
     for name in files:
         with open(os.path.join(root, name), encoding="utf-8") as f:
             lines = [l.rstrip() for l in f if l.strip() and not l.lstrip().startswith("//")]

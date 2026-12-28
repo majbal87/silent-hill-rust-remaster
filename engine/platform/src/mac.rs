@@ -64,7 +64,7 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::keyboard::{KeyCode, ModifiersState};
 use winit::window::{Fullscreen, Window, WindowId};
 
-use crate::asks::{BarsSeen, BarsWindow, SideBars, WindowAsks};
+use crate::asks::{BarsSeen, BarsWindow, Filled, Screen, SideBars, WindowAsks};
 use crate::controllers::KeyChange;
 use crate::runner::{Callback, Controllers, Draw, Game, Runner};
 use crate::timer::Beat;
@@ -85,25 +85,7 @@ pub struct Parts {
     pub draw: Box<dyn LayerDraw>,
 }
 
-/// The window's options.
-#[derive(Clone, Debug)]
-pub struct WindowOptions {
-    pub title: String,
-    /// The window's inside, in points.
-    pub width: f64,
-    pub height: f64,
-    /// The Mac's own full screen at the start (the green button and Cmd+Ctrl+F switch it at any time).
-    pub fullscreen: bool,
-    /// Frames of delay the display link may hold (1: the least; 2 only if measured frames are missed).
-    pub frame_latency: f32,
-    /// At most so many pictures a second from the start (none: the screen's own rate).
-    pub most_pictures: Option<u32>,
-    /// Bars each side of the game's picture from the start (`WindowAsks::set_side_bars`).
-    pub side_bars: bool,
-    /// A test's run ends on its own after this long. None, the player's own start: the window stays until the player
-    /// closes it (or the game's own EXIT asks), however long that is.
-    pub deadline: Option<Duration>,
-}
+pub use crate::window::WindowOptions;
 
 /// Opens the window, runs the loop on the screen's clock until the window closes (or a test's deadline passes), then returns.
 /// Main thread only. Never called by a test: it opens a window.
@@ -128,6 +110,7 @@ pub fn run_window_after(first: impl FnOnce() -> Result<Option<(WindowOptions, Ma
         frame_latency: 1.0,
         most_pictures: None,
         side_bars: false,
+        wide: false,
         deadline: None,
     };
     run_app(unset, None, Some(Box::new(first)))
@@ -173,6 +156,7 @@ fn start_asks(asks: &WindowAsks, options: &WindowOptions) {
     asks.set_most_pictures(options.most_pictures);
     asks.take_most_pictures();
     asks.set_side_bars(options.side_bars);
+    asks.set_wide(options.wide);
 }
 
 /// The make of the window's parts once the window and its layer exist.
@@ -254,7 +238,7 @@ impl WindowApp {
         // shown (winit's own order for a window made in full screen), so the Mac's full screen opens straight from the
         // launch. The window keeps the settings' size for when it leaves full screen.
         // (With side bars asked from the start the window is first seen with them: made hidden, widened, then shown.)
-        let hidden = o.fullscreen || o.side_bars;
+        let hidden = o.fullscreen || o.side_bars || o.wide;
         let attributes = Window::default_attributes()
             .with_title(o.title.clone())
             .with_inner_size(LogicalSize::new(o.width, o.height))
@@ -265,7 +249,7 @@ impl WindowApp {
         if o.fullscreen {
             window.set_fullscreen(Some(Fullscreen::Borderless(None)));
         } else {
-            bars.look(o.side_bars, &BarsOn(&window), &self.asks);
+            bars.look(crate::asks::Sides { wide: o.wide, bars: o.side_bars }, &BarsOn(&window), &self.asks);
         }
         if hidden {
             window.set_visible(true);
@@ -340,12 +324,12 @@ impl Open {
         }
     }
 
-    /// The side bars the app asks for (`WindowAsks::set_side_bars`), followed (`SideBars::follow`: where the asking
+    /// The side bars and the wide picture's sides the app asks for (`WindowAsks::set_side_bars`, `set_wide`), followed (`SideBars::follow`: where the asking
     /// changed, and while they are held whenever the window's size, its screen's pixels a point or its place changed:
     /// the player dragged it, it came onto another screen). Only a window: in full screen, or while the Mac changes it,
     /// nothing is done, and the change is made once the window is a window again.
     fn follow_side_bars(&mut self, asks: &WindowAsks) {
-        let asked = asks.side_bars();
+        let asked = asks.sides();
         if self.bars.idle(asked) || self.window.fullscreen().is_some() || self.full_screen.word.get().is_some() {
             return;
         }
@@ -713,12 +697,12 @@ impl BarsWindow for BarsOn<'_> {
             let view: &AnyObject = &*view.cast::<AnyObject>();
             let ns_window: Option<Retained<AnyObject>> = msg_send![view, window];
             let frame: objc2_core_foundation::CGRect = msg_send![&*ns_window?, frame];
-            Some([frame.origin.x, frame.origin.y, frame.size.width, frame.size.height])
+            Some(downward(frame))
         }
     }
 
     /// Each screen by its size less what its top keeps from a full screen (a MacBook's camera housing).
-    fn screens(&self, each: &mut dyn FnMut([f64; 4], f64)) {
+    fn screens(&self, each: &mut dyn FnMut(Screen)) {
         let Some(class) = AnyClass::get(c"NSScreen") else { return };
         // SAFETY: NSScreen's own class method and its screens' plain getters, on the main thread.
         unsafe {
@@ -731,9 +715,14 @@ impl BarsWindow for BarsOn<'_> {
                 let tells: bool = msg_send![&*screen, respondsToSelector: sel!(safeAreaInsets)];
                 let insets: EdgeInsets = if tells { msg_send![&*screen, safeAreaInsets] } else { EdgeInsets::default() };
                 let share = crate::asks::bar_share(frame.size.width, frame.size.height - insets.top).unwrap_or(0.0);
-                each([frame.origin.x, frame.origin.y, frame.size.width, frame.size.height], share);
+                let work: objc2_core_foundation::CGRect = msg_send![&*screen, visibleFrame];
+                each(Screen { frame: downward(frame), work: downward(work), share });
             }
         }
+    }
+
+    fn filled(&self) -> Filled {
+        if self.0.is_maximized() { Filled::Whole } else { Filled::No }
     }
 
     fn edge_dragged(&self) -> bool {
@@ -744,15 +733,21 @@ impl BarsWindow for BarsOn<'_> {
         mouse_held()
     }
 
-    fn widen(&self, by: f64, width: f64, height: f64) {
+    fn place(&self, by: [f64; 2], width: f64, height: f64) {
         let window = self.0;
-        let _ = window.request_inner_size(LogicalSize::new(width + by, height));
-        if let Ok(at) = window.outer_position() {
-            let at = at.to_logical::<f64>(window.scale_factor());
-            window.set_outer_position(winit::dpi::LogicalPosition::new(at.x - by / 2.0, at.y));
+        // (Where it stands read first: made another height, its upper corner may move.)
+        let at = window.outer_position().ok().map(|at| at.to_logical::<f64>(window.scale_factor()));
+        let _ = window.request_inner_size(LogicalSize::new(width, height));
+        if let Some(at) = at {
+            window.set_outer_position(winit::dpi::LogicalPosition::new(at.x + by[0], at.y + by[1]));
         }
-        eprintln!("[window] {} points {} for the side bars: {} x {} points", by.abs(), if by > 0.0 { "wider" } else { "narrower" }, width + by, height);
     }
+}
+
+/// A frame of the Mac's (its places count upward from the first screen's foot) as x, y, width and height counted
+/// downward, windows and screens alike.
+fn downward(frame: objc2_core_foundation::CGRect) -> [f64; 4] {
+    [frame.origin.x, -(frame.origin.y + frame.size.height), frame.size.width, frame.size.height]
 }
 
 /// Whether the mouse's button is held now (the player may be dragging the window onto another screen). On the main
@@ -996,11 +991,12 @@ mod tests {
             frame_latency: 1.0,
             most_pictures,
             side_bars,
+            wide: side_bars,
             deadline: None,
         };
         let asks = WindowAsks::default();
         start_asks(&asks, &options(Some(60), true));
-        assert!(asks.side_bars(), "the side bars asked from the start are asked at the window's first turn");
+        assert!(asks.side_bars() && asks.wide(), "the side bars and the wide picture asked from the start are asked at the window's first turn");
         assert_eq!(asks.most_pictures(), Some(60));
         assert_eq!(asks.take_most_pictures(), None, "taken: the clock is set as the window opens");
         // The asks made unset before the app's first part (`run_window_after`), then told its options: the same.

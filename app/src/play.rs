@@ -152,14 +152,9 @@ pub struct Play {
 }
 
 /// The settings a new player starts with (what the Brightness screen's Default brings back, game `StartLook`): those
-/// the app carries in its bundle (`Contents/Resources/inside/settings.txt`, beside `Contents/MacOS/`: the packaged
-/// app's), else none (the game's own defaults: the Efficient game, a build run outside a bundle).
+/// the app carries (inside.rs `settings.txt`: the packaged app's), else none (the game's own defaults: the Efficient game, a build run outside a bundle).
 fn start_settings() -> Settings {
-    let carried = std::env::current_exe().ok().and_then(|program| {
-        let macos = program.parent()?;
-        (macos.file_name()? == "MacOS").then(|| macos.parent().map(|c| c.join("Resources").join("inside").join("settings.txt")))?
-    });
-    match carried {
+    match crate::inside::file("settings.txt") {
         Some(path) if path.is_file() => Settings::open(&path),
         _ => Settings::default(),
     }
@@ -420,6 +415,11 @@ impl Play {
     /// The performance readout the game asks the window for (its Performance row).
     pub fn readout(&self) -> engine::window::Readout {
         self.world.window.readout
+    }
+
+    /// Whether the Widescreen row asks for the wide picture (On or Zoom Movies).
+    pub fn wide(&self) -> bool {
+        self.world.picture.widescreen.on()
     }
 
     /// The most pictures a second the game asks for (its Frame Rate row; none: the screen's own rate).

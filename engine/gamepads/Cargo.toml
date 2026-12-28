@@ -1,0 +1,20 @@
+[package]
+name = "engine-gamepads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Windows' controllers other than the DualSense (Xbox and the pads made like it, DualShock 4, Switch Pro and the rest),
+# through SDL 3's gamepad part alone, built into the program: no file beside it, nothing installed. Its licence is zlib
+# (SDL/LICENSE.txt in the crate sdl3-src, which is SDL's own source as released). Empty on every other system.
+[lib]
+name = "gamepads"
+
+[target.'cfg(windows)'.build-dependencies]
+cc = { version = "1.2", features = ["parallel"] }
+sdl3-src = "=3.4.22"
+
+[features]
+# A pad made of nothing, for checks alone.
+stand-in = []

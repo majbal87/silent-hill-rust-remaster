@@ -6,7 +6,7 @@
 //! the player's own game it looks, sounds and feels as his does. Nothing in it is the game's own: the models and
 //! pictures of Harry's flashlight and radio and the paper maps' finer pictures are made from the player's prepared game
 //! (on_harry_made.rs, made_maps.rs). In the app's bundle at `Contents/Resources/inside/`
-//! (the tree's app/inside/, put there by tools/pack-app.sh):
+//! (the tree's app/inside/, put there by tools/pack-app.sh), on Windows the folder `inside` beside the program:
 //! - `settings.txt`: his look, effect and feel values (Black Level, the fires, HDR, jitter, grounding, lighting, the
 //!   frame rate, the picture's rows, possessed Cybil's design, the picks of Harry's flashlight and radio) and his full
 //!   screen at the start (the owner, Dec 1: "it should launch as a game": the Mac's Game Mode comes on only in full
@@ -30,16 +30,29 @@ use std::path::{Path, PathBuf};
 
 use engine::settings::Settings;
 
-/// The bundle's folder of carried things, beside the app's program (`Contents/MacOS/` -> `Contents/Resources/inside`);
-/// none when the app is not run from a bundle that has one.
+/// The folder of carried things (platform::system `carried`: on the Mac in the app's bundle, `Contents/Resources/inside`,
+/// on Windows beside the program, `inside`); none when there is none.
 pub fn folder() -> Option<PathBuf> {
-    let program = std::env::current_exe().ok()?;
-    let macos = program.parent()?;
-    if macos.file_name()? != "MacOS" {
-        return None;
-    }
-    let dir = macos.parent()?.join("Resources").join("inside");
-    dir.is_dir().then_some(dir)
+    platform::system::carried("inside").filter(|dir| dir.is_dir())
+}
+
+/// The first file missing beside a program that was packed for players; none when all are there. Double-clicked inside
+/// the zip, Windows starts the program alone from a folder of its own, and it would play without the looks, the feel and
+/// the grounding. tools/pack-app-windows.sh marks its build (`SH_PACKED`) and lists what it carries (`app-files.txt`):
+/// a developer's build carries what it carries, as on the Mac.
+#[cfg(windows)]
+pub fn not_whole() -> Option<String> {
+    option_env!("SH_PACKED")?;
+    missing(&platform::system::carried("")?)
+}
+
+/// (The program itself may have another name; the guide and the notices are not needed to play.)
+#[cfg(windows)]
+fn missing(folder: &Path) -> Option<String> {
+    const LIST: &str = "app-files.txt";
+    let Ok(list) = std::fs::read_to_string(folder.join(LIST)) else { return Some(LIST.into()) };
+    let needed = |f: &&str| !f.is_empty() && !f.starts_with(['#', '/']) && !f.starts_with("licences/") && (f.contains('/') || !f.ends_with(".exe") && !f.ends_with(".html"));
+    list.lines().map(str::trim).filter(needed).find(|f| !folder.join(f).is_file()).map(String::from)
 }
 
 /// The carried file or folder `name` (none: not carried).
@@ -115,6 +128,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// The program alone, or beside a folder that lost a file, is told; one with another name, no guide or no notices plays.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_is_not_whole_is_told() {
+        let d = folder("whole");
+        assert_eq!(missing(&d).as_deref(), Some("app-files.txt"));
+        std::fs::write(d.join("app-files.txt"), "# the list\nThe Game.exe\nHow to play.html\ndxcompiler.dll\ninside/note.txt\nlicences/a.txt\n").unwrap();
+        std::fs::write(d.join("dxcompiler.dll"), "x").unwrap();
+        assert_eq!(missing(&d).as_deref(), Some("inside/note.txt"));
+        std::fs::create_dir_all(d.join("inside")).unwrap();
+        std::fs::write(d.join("inside/note.txt"), "x").unwrap();
+        assert_eq!(missing(&d), None);
+        assert_eq!(not_whole(), None, "a developer's build asks for nothing");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// No settings file: the carried values, saved to the player's file; a player's file: only its own.

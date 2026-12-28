@@ -902,6 +902,8 @@ impl super::Device {
             super::ShaderModule::Intermediate {
                 ref naga_shader,
                 runtime_checks,
+                #[cfg(windows)]
+                ref facts,
             } => {
                 let pipeline_options = naga::back::spv::PipelineOptions {
                     entry_point: stage.entry_point.to_owned(),
@@ -947,20 +949,33 @@ impl super::Device {
                     &self.naga_options
                 };
 
-                let (module, info) = naga::back::pipeline_constants::process_overrides(
-                    &naga_shader.module,
-                    &naga_shader.info,
-                    stage.constants,
-                )
-                .map_err(|e| {
-                    crate::PipelineError::PipelineConstants(stage_flags, format!("{e}"))
-                })?;
+                let write = |constants: &naga::back::PipelineConstants| {
+                    let (module, info) = naga::back::pipeline_constants::process_overrides(
+                        &naga_shader.module,
+                        &naga_shader.info,
+                        constants,
+                    )
+                    .map_err(|e| {
+                        crate::PipelineError::PipelineConstants(stage_flags, format!("{e}"))
+                    })?;
 
-                let spv = {
                     profiling::scope!("naga::spv::write_vec");
                     naga::back::spv::write_vec(&module, &info, options, Some(&pipeline_options))
-                }
-                .map_err(|e| crate::PipelineError::Linkage(stage_flags, format!("{e}")))?;
+                        .map_err(|e| crate::PipelineError::Linkage(stage_flags, format!("{e}")))
+                };
+                #[cfg(not(windows))]
+                let spv = write(stage.constants)?;
+                // (The Remaster: only the constants this entry point reaches, reads.rs, and each stage written once in a
+                // run, by a key of everything it is made from, programs.rs.)
+                #[cfg(windows)]
+                let spv: Vec<u32> = {
+                    let module = &naga_shader.module;
+                    let constants = facts.constants(module, naga_stage, stage.entry_point, stage.constants);
+                    let with = format_args!("{} {runtime_checks:?} {binding_map:?}", stage.zero_initialize_workgroup_memory);
+                    let key = crate::programs::key("Vulkan", facts.id(module), naga_stage, stage.entry_point, &constants, with);
+                    let bytes = self.made.stage(key, || write(&constants).map(|words| bytemuck::cast_slice(&words).to_vec()))?;
+                    bytemuck::pod_collect_to_vec(&bytes)
+                };
                 self.create_shader_module_impl(&spv)?
             }
         };
@@ -1832,6 +1847,8 @@ impl crate::Device for super::Device {
                     return Ok(super::ShaderModule::Intermediate {
                         naga_shader,
                         runtime_checks: desc.runtime_checks,
+                        #[cfg(windows)]
+                        facts: Default::default(),
                     });
                 }
                 let mut naga_options = self.naga_options.clone();

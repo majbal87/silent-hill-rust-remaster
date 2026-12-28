@@ -31,10 +31,28 @@ pub struct WindowAsks {
     off_screen: Arc<AtomicBool>,
     /// Bars asked each side of the game's 4:3 picture in a window, as its screen's full screen has them.
     side_bars: Cell<bool>,
+    /// A wide picture asked in a window: the window in its screen's own shape.
+    wide: Cell<bool>,
     /// The side bars the window holds now, as it last said (`set_bars_held`; none: none held).
     bars_held: Cell<Option<([u32; 2], u32)>>,
     /// The pixels to a point of the screen the window is on, as it last said (0: not said).
     scale: Cell<f64>,
+}
+
+/// What the app asks its window to be beside the game's 4:3 picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sides {
+    /// A wide picture's sides (`WindowAsks::set_wide`): the window in its screen's full screen's shape, all of it the
+    /// picture's.
+    pub wide: bool,
+    /// Bars beside the picture (`WindowAsks::set_side_bars`).
+    pub bars: bool,
+}
+
+impl Sides {
+    pub fn any(self) -> bool {
+        self.wide || self.bars
+    }
 }
 
 /// The points a window `width` x `height` points grows wider by so that a bar `share` of its 4:3 picture's width
@@ -72,6 +90,116 @@ pub fn with_bars_on(width: f64, height: f64, held: Option<(f64, f64)>, share: f6
     }
 }
 
+/// What a window holds beside its own size (`SideBars`), in points: a wide picture's sides and the bars beside the
+/// picture as they were given, whatever the window's size lets be seen of them now; what was asked for them, and the
+/// bar share of the screen they were asked on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Held {
+    asked: Sides,
+    wide: f64,
+    bars: f64,
+    share: f64,
+    /// The empty height taken off a window taller than its 4:3 picture as it went wide (above and below alike).
+    bands: f64,
+    /// The size it was made with them (none: they were asked at a size the player gave it).
+    made: Option<[f64; 2]>,
+}
+
+impl Held {
+    /// The window is `width` x `height` points as it was made with these: no one sized it since.
+    fn untouched(&self, width: f64, height: f64) -> bool {
+        self.made.is_some_and(|made| near(made, [width, height]))
+    }
+}
+
+/// A window's parts at a size, in points: its own width, a wide picture's sides, the bars beside the picture, and its
+/// height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Parts {
+    own: f64,
+    wide: f64,
+    bars: f64,
+    height: f64,
+}
+
+impl Parts {
+    fn width(self) -> f64 {
+        self.own + self.wide + self.bars
+    }
+}
+
+/// What a window `width` x `height` points that holds `held` is without it: its own size. As it was made with them, all
+/// they are; sized by the player since, the bars, and of a wide picture's sides at most what stands beside the 4:3
+/// picture, so giving them back never makes that picture smaller.
+fn without(width: f64, height: f64, held: Option<Held>) -> Parts {
+    let Some(h) = held else { return Parts { own: width, wide: 0.0, bars: 0.0, height } };
+    let bars = h.bars.min(width - 1.0).max(0.0);
+    let (wide, bands) = if h.untouched(width, height) { (h.wide, h.bands) } else { (h.wide.min(width - bars - height * 4.0 / 3.0).max(0.0), 0.0) };
+    Parts { own: (width - bars - wide).max(1.0), wide, bars, height: height + bands }
+}
+
+/// A window `width` x `height` points that holds `held`, asked `asked` on a screen whose full screen's bar is `share`
+/// and that has `room` points across for windows: the parts it is to have, and what it then holds. `whole`: it fills
+/// its screen by the player's word (maximised), and keeps that size whatever is asked.
+///
+/// Bars alone: `with_bars_on`. A wide picture, newly asked: the 4:3 picture stays as it is, what the window's own width
+/// lacks of its screen's shape is added beside it (`widened_by`: the shape full screen gives), and the empty height
+/// above and below the picture of a window taller than 4:3 is taken off (left there, the wider window would make that
+/// picture larger). On another screen, as it was made: that one's sides in place of the first's. Sized by the player,
+/// the window is theirs: its sides change no more by themselves. Bars beside a wide picture are as wide as beside the
+/// 4:3 one, where the screen has room for them; those it holds already stay where it has not, and none are added.
+fn sides_for(width: f64, height: f64, held: Option<Held>, asked: Sides, share: f64, room: f64, whole: bool) -> (Parts, Held) {
+    if !asked.wide && held.is_none_or(|h| h.asked.bars && !h.asked.wide) {
+        let (mut own, with) = with_bars_on(width, height, held.map(|h| (h.bars, h.share)), share);
+        let mut bars = with - own;
+        if whole && with > width {
+            // (No wider: they are taken from its own width.)
+            bars = 2.0 * ((width - width / (1.0 + 2.0 * share)) / 2.0).ceil();
+            own = width - bars;
+        }
+        let given = held.filter(|h| h.share == share).map_or(bars, |h| h.bars.max(bars));
+        return (Parts { own, wide: 0.0, bars, height }, Held { asked, wide: 0.0, bars: given, share, bands: 0.0, made: None });
+    }
+    let back = without(width, height, held);
+    if whole {
+        // (It has its screen's shape already, and no room beside it.)
+        let parts = Parts { own: width, wide: 0.0, bars: 0.0, height };
+        return (parts, Held { asked, wide: 0.0, bars: 0.0, share, bands: 0.0, made: None });
+    }
+    if !asked.wide {
+        let bars = widened_by(back.own, back.height, share);
+        return (Parts { bars, wide: 0.0, ..back }, Held { asked, wide: 0.0, bars, share, bands: 0.0, made: None });
+    }
+    let was = held.filter(|h| h.asked.wide);
+    let untouched = held.is_none_or(|h| !h.asked.wide || h.untouched(width, height));
+    let (mut parts, given, bands) = match was {
+        Some(h) if h.share != share && untouched => {
+            let wide = widened_by(back.own, height, share);
+            (Parts { wide, height, ..back }, wide, h.bands)
+        }
+        Some(h) => (Parts { height, ..back }, h.wide, h.bands),
+        None => {
+            let bands = if share > 0.0 { 2.0 * ((back.height - back.own * 3.0 / 4.0) / 2.0).round().max(0.0) } else { 0.0 };
+            let height = back.height - bands;
+            let wide = widened_by(back.own, height, share);
+            (Parts { wide, height, ..back }, wide, bands)
+        }
+    };
+    parts.bars = 0.0;
+    let mut bars = 0.0;
+    if asked.bars {
+        let lacks = 2.0 * ((parts.height * 4.0 / 3.0).min(parts.own) * share - 1e-6).ceil().max(0.0);
+        let holds = was.filter(|h| h.asked.bars && h.share == share).map_or(0.0, |h| h.bars);
+        let fits = parts.width() + lacks.max(holds) <= room + 0.5;
+        bars = if fits { lacks.max(holds) } else { holds };
+        parts.bars = if fits { bars } else { back.bars.min(holds) };
+    }
+    let size = [parts.width(), parts.height];
+    let changed = held.is_none_or(|h| h.asked != asked) || (size[0] - width).abs() >= 0.5 || (size[1] - height).abs() >= 0.5;
+    let made = if !changed { was.and_then(|h| h.made) } else { untouched.then_some(size) };
+    (parts, Held { asked, wide: given, bars, share, bands, made })
+}
+
 /// How long a change of the window's width asked for its bars is waited for before the window is looked at again as
 /// it is (the Mac makes it at once; a window it does not let grow keeps its size, and its bars are then taken from
 /// its own width).
@@ -83,69 +211,145 @@ pub const BARS_WITHIN: Duration = Duration::from_millis(500);
 /// a screen of other pixels a point, or it left full screen elsewhere.
 pub type BarsSeen = ([u32; 2], f64, [i32; 2]);
 
-/// The Mac's side of a window that follows the side bars (`SideBars`): what it is now, what it is on, and its width
-/// changed. Everything the bars decide is `SideBars`'s; this only reads the window and resizes it.
+/// Whether a window's size is one it was put to and is let go of again (`BarsWindow::filled`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filled {
+    /// Its own.
+    #[default]
+    No,
+    /// A part of its screen (Windows' snap): the size it had comes back when it is let go of that.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Part,
+    /// Its whole screen (maximised): the same, and it is never made another size meanwhile.
+    Whole,
+}
+
+/// A screen, for a window's sides (`BarsWindow::screens`).
+#[derive(Clone, Copy, Debug)]
+pub struct Screen {
+    /// Its frame (x, y, width, height).
+    pub frame: [f64; 4],
+    /// What of it the system leaves to windows (no taskbar; no menu bar, no Dock).
+    pub work: [f64; 4],
+    /// The bar each side of a 4:3 picture in its full screen (`bar_share`; 0: none).
+    pub share: f64,
+}
+
+/// The system's side of a window that follows the side bars (`SideBars`): what it is now, what it is on, and its size
+/// changed. Everything the bars decide is `SideBars`'s; this only reads the window and resizes it. Places are in the
+/// system's own units, across and downward.
 pub trait BarsWindow {
     /// What it is now.
     fn seen(&self) -> BarsSeen;
-    /// Its frame (x, y, width, height), in the Mac's points as its screens' are; none before it has one.
+    /// Its frame as it is seen (x, y, width, height), as wide as its inside; none before it has one.
     fn frame(&self) -> Option<[f64; 4]>;
-    /// Each screen there is: its frame, and the bar each side of a 4:3 picture in its full screen (`bar_share`; 0:
-    /// none).
-    fn screens(&self, each: &mut dyn FnMut([f64; 4], f64));
+    /// Each screen there is.
+    fn screens(&self, each: &mut dyn FnMut(Screen));
+    /// Its frame's units (and its screens') to a point.
+    fn units(&self) -> f64 {
+        1.0
+    }
+    fn filled(&self) -> Filled;
     /// Whether the player is dragging its edge now.
     fn edge_dragged(&self) -> bool;
     /// Whether the mouse's button is held now (the player may be dragging it onto another screen).
     fn mouse_held(&self) -> bool;
-    /// Made `by` points wider (narrower below 0) than its `width` x `height` points, its left edge moved half of that
-    /// the other way, so the picture stays where it is on the screen.
-    fn widen(&self, by: f64, width: f64, height: f64);
+    /// Its inside made `width` x `height` points, its upper left corner moved by `by` units (across, down).
+    fn place(&self, by: [f64; 2], width: f64, height: f64);
 }
 
-/// The bar share of the screen whose bars a window takes (`BarsWindow::screens`): the one under the window's middle,
+/// The screen whose bars a window takes (`BarsWindow::screens`): the one under the window's middle,
 /// else the one nearest to it (the first of equals); none before the window has a frame, or with no screen. Its middle
 /// never moves when its bars change (they change on both sides alike), so neither does that screen: a window left
 /// across the edge of two screens of other shapes keeps one screen's bars. (The screen holding the most of it, the
 /// Mac's own choice for a window, could change with the bars and change them back, again and again: one screen set
 /// higher than the other, the window hanging below it.)
-pub fn share_under(window: &impl BarsWindow) -> Option<f64> {
+fn screen_under(window: &impl BarsWindow) -> Option<Screen> {
     let [x, y, w, h] = window.frame()?;
     let (mx, my) = (x + w / 2.0, y + h / 2.0);
-    let mut under: Option<(f64, f64)> = None;
-    window.screens(&mut |[sx, sy, sw, sh], share| {
+    let mut under: Option<(f64, Screen)> = None;
+    window.screens(&mut |screen| {
+        let [sx, sy, sw, sh] = screen.frame;
         let (dx, dy) = ((sx - mx).max(mx - (sx + sw)).max(0.0), (sy - my).max(my - (sy + sh)).max(0.0));
         let off = dx * dx + dy * dy;
         if under.is_none_or(|(nearest, _)| off < nearest) {
-            under = Some((off, share));
+            under = Some((off, screen));
         }
     });
-    under.map(|(_, share)| share)
+    under.map(|(_, screen)| screen)
 }
 
-/// The side bars a window holds, followed as the app asks them and as the window changes (`SideBars::follow`).
+/// Where a window `long` long that would start at `at` starts to lie from `from` to `to` (at `from` where it is longer).
+pub fn kept_in(at: f64, long: f64, from: f64, to: f64) -> f64 {
+    at.min(to - long).max(from)
+}
+
+/// Where a window was put as its sides changed, and how far from there it would stand had its screen had the room: the
+/// picture's own place, kept for when the sides are given back.
+#[derive(Clone, Copy, Debug)]
+struct Put {
+    at: [f64; 2],
+    off: [f64; 2],
+}
+
+/// What a window has at its own size while it is put to another (`Filled`): what it holds, where it was put, and that
+/// size in points (none: not known).
+#[derive(Clone, Copy, Debug, Default)]
+struct Aside {
+    held: Option<Held>,
+    put: Option<Put>,
+    size: Option<[f64; 2]>,
+}
+
+/// The side bars a window holds, and the sides of a wide picture, followed as the app asks them and as the window
+/// changes (`SideBars::follow`).
 #[derive(Debug, Default)]
 pub struct SideBars {
-    /// The points of side bars it holds and the bar share of the screen they were asked on (none: none asked).
-    held: Option<(f64, f64)>,
+    /// What it holds beside its own size (none: nothing asked).
+    held: Option<Held>,
+    /// Where it was put with it.
+    put: Option<Put>,
+    /// Its own size's, while it fills its screen or a part of it: that size comes back as it was, and what it holds
+    /// with it.
+    aside: Option<Aside>,
+    /// What it has at its own size now, as last settled (`filled`).
+    own: Aside,
+    /// A size of its own it was just given for its sides, and one it has that is not settled yet, since when.
+    placed: Option<[f64; 2]>,
+    changed: Option<([f64; 2], Instant)>,
     /// What the window was when they were last looked at and nothing was left to do (`BarsSeen`).
     seen: Option<BarsSeen>,
     /// A change of its width asked for the bars and not yet seen: what it was, and when it was asked (`BARS_WITHIN`).
     wait: Option<(BarsSeen, Instant)>,
 }
 
+/// How long a window has a size before it is taken for its own (`SideBars::filled`).
+const SETTLES: Duration = Duration::from_millis(250);
+
+/// The same size, in points (a pixel's rounding left out).
+fn near(a: [f64; 2], b: [f64; 2]) -> bool {
+    (a[0] - b[0]).abs() < 1.5 && (a[1] - b[1]).abs() < 1.5
+}
+
+/// A window's inside in points.
+fn points(([w, h], scale, _): BarsSeen) -> [f64; 2] {
+    [f64::from(w) / scale, f64::from(h) / scale]
+}
+
 impl SideBars {
     /// Nothing to follow: none asked, none held.
-    pub fn idle(&self, asked: bool) -> bool {
-        !asked && self.held.is_none()
+    pub fn idle(&self, asked: Sides) -> bool {
+        !asked.any() && self.held.is_none() && self.aside.is_none_or(|a| a.held.is_none())
     }
 
     /// The side bars asked now (`asked`) followed at `now`, at each turn of the window's loop while it is a window (not
     /// in full screen, nor while the Mac changes it): looked at where the asking changed, and while they are held
     /// whenever the window changed (`BarsSeen`: its size, its pixels a point, where it stands), so they stay beside its
     /// picture at any size and are its screen's; not again while a change of its width just asked has yet to show.
-    pub fn follow(&mut self, asked: bool, window: &impl BarsWindow, asks: &WindowAsks, now: Instant) {
+    pub fn follow(&mut self, asked: Sides, window: &impl BarsWindow, asks: &WindowAsks, now: Instant) {
         let seen = window.seen();
-        if asked && self.held.is_some() && self.seen == Some(seen) {
+        self.filled(window, seen, now);
+        if self.held.is_some_and(|h| h.asked == asked) && self.seen == Some(seen) {
             return;
         }
         // (A width just asked for: not looked at again until it shows, or `BARS_WITHIN` passed.)
@@ -158,67 +362,157 @@ impl SideBars {
         // (A change owed while the player drags the window, or its edge, waits for the drag's end: looked at again then.)
         let before = self.held;
         let settled = self.look_at(asked, seen, window, asks);
-        self.seen = (asked && settled).then_some(seen);
-        if asked && !settled && self.held != before {
+        self.seen = (asked.any() && settled).then_some(seen);
+        if asked.any() && !settled && self.held != before {
             self.wait = Some((seen, now));
         }
     }
 
     /// Looked at once, now (the window just made, before it is shown): whether nothing is left to do.
-    pub fn look(&mut self, asked: bool, window: &impl BarsWindow, asks: &WindowAsks) -> bool {
+    pub fn look(&mut self, asked: Sides, window: &impl BarsWindow, asks: &WindowAsks) -> bool {
         self.look_at(asked, window.seen(), window, asks)
+    }
+
+    /// What the window holds at its own size laid aside as it comes to fill its screen or a part of it, and taken up
+    /// again with that size: whatever was switched meanwhile is then made from there. (Let go by a drag that gives it
+    /// yet another size, it goes on with what it holds.) The size and the word that the window fills something come one
+    /// after the other, in either order: a size is the window's own once it stood for `SETTLES` with no such word.
+    fn filled(&mut self, window: &impl BarsWindow, seen: BarsSeen, now: Instant) {
+        let size = points(seen);
+        let is = |own: Option<[f64; 2]>| own.is_some_and(|own| near(own, size));
+        let filled = window.filled() != Filled::No;
+        if let Some(aside) = self.aside {
+            let back = is(aside.size) || (!filled && aside.size.is_none());
+            if !back {
+                if filled {
+                    self.changed = None;
+                    return;
+                }
+                let (_, since) = *self.changed.get_or_insert((size, now));
+                if now.saturating_duration_since(since) < SETTLES {
+                    return;
+                }
+            } else {
+                (self.held, self.put) = (aside.held, aside.put);
+            }
+            self.aside = None;
+            self.own = Aside::default();
+            (self.seen, self.wait, self.changed) = (None, None, None);
+        } else if filled && !is(self.own.size) {
+            self.aside = Some(self.own);
+            (self.seen, self.wait, self.changed) = (None, None, None);
+            return;
+        }
+        if !is(self.own.size) && !is(self.placed) && self.own.size.is_some() {
+            let (last, since) = *self.changed.get_or_insert((size, now));
+            if !near(last, size) {
+                self.changed = Some((size, now));
+                return;
+            }
+            if now.saturating_duration_since(since) < SETTLES {
+                return;
+            }
+        }
+        self.own = Aside { held: self.held, put: self.put, size: Some(size) };
+        (self.placed, self.changed) = (None, None);
     }
 
     /// The window, seen as `seen`, made to follow the side bars asked (`asked`). Asked, it holds bars beside its own
     /// width (`with_bars`): newly asked it grows wider by what its own bars lack of its screen's full screen's (the
-    /// screen under its middle, `share_under`); asked again after its size changed, the bars it holds stay and it grows only where they
+    /// screen under its middle, `screen_under`); asked again after its size changed, the bars it holds stay and it grows only where they
     /// lack; on a screen of another shape now (`with_bars_on`), what the first screen asked is given back and this
     /// screen's asked, narrower or wider, once the player has let go of the window. Asked no more, it gives the bars
-    /// back: its own width again. Its left edge moves half the change the other way, so the picture stays where it is
-    /// on the screen. The app is told what it holds (`WindowAsks::set_bars_held`): its picture is laid by its own width,
+    /// back: its own width again. It changes on both sides alike, so the picture stays where it is on the screen, and
+    /// where the screen has no room for that it is moved inside (`put_at`). The app is told what it holds (`WindowAsks::set_bars_held`): its picture is laid by its own width,
     /// so the bars never move or resize it. Whether nothing is left to do for this size (a change waits while the
-    /// player drags the window's edge, or the window onto another screen).
-    fn look_at(&mut self, asked: bool, seen: BarsSeen, window: &impl BarsWindow, asks: &WindowAsks) -> bool {
-        if !asked && self.held.is_none() {
+    /// player drags the window's edge, or the window onto another screen). A wide picture's sides are held and given
+    /// back beside them the same way (`sides_for`), but are the picture's own: laid by the window's whole width.
+    fn look_at(&mut self, asked: Sides, seen: BarsSeen, window: &impl BarsWindow, asks: &WindowAsks) -> bool {
+        if self.idle(asked) {
             return true;
         }
-        let ([pixels_wide, pixels_high], scale, _) = seen;
-        let (width, height) = (f64::from(pixels_wide) / scale, f64::from(pixels_high) / scale);
+        let ([_, pixels_high], scale, _) = seen;
+        let [width, height] = points(seen);
         // The width the bars take in pixels, half each side in whole pixels (the picture in the window's middle).
-        let held = |given: f64, with: f64| {
+        let held = |given: f64, with: f64, high: u32| {
             let with = (with * scale).round() as u32;
-            Some(([with, pixels_high], with.saturating_sub(2 * (given * scale / 2.0).round() as u32).max(1)))
+            Some(([with, high], with.saturating_sub(2 * (given * scale / 2.0).round() as u32).max(1)))
         };
-        let (by, settled) = if asked {
+        let whole = self.aside.is_some() && window.filled() == Filled::Whole;
+        let to = if asked.any() {
             // (Before the window has a screen its full screen is not known: looked at again at the next turn.)
-            let Some(share) = share_under(window) else { return false };
-            let (own, with) = with_bars_on(width, height, self.held, share);
-            let moved = self.held.is_some_and(|(_, was)| was != share);
-            if (with - width).abs() >= 0.5 && (window.edge_dragged() || (moved && window.mouse_held())) {
+            let Some(screen) = screen_under(window) else { return false };
+            let (to, holds) = sides_for(width, height, self.held, asked, screen.share, screen.work[2] / window.units(), whole);
+            let moved = self.held.is_some_and(|h| h.share != screen.share);
+            let changes = (to.width() - width).abs() >= 0.5 || (to.height - height).abs() >= 0.5;
+            if changes && (window.edge_dragged() || (moved && window.mouse_held())) {
                 // (The player is dragging its edge, or the window onto another screen: the bars it holds stay, what
                 // they lack is added, or what this screen asks less given back, when the drag ends.)
-                let (given, was) = self.held.unwrap_or((0.0, share));
-                self.held = Some((given, was));
-                asks.set_bars_held(held(given, width));
+                let h = self.held.unwrap_or(Held { asked: Sides::default(), wide: 0.0, bars: 0.0, share: screen.share, bands: 0.0, made: None });
+                self.held = Some(h);
+                asks.set_bars_held(if asked.bars || h.asked.bars { held(h.bars, width, pixels_high) } else { None });
                 return false;
             }
-            // (Under half a point to change: as it is.)
-            let change = if (with - width).abs() >= 0.5 { with - width } else { 0.0 };
-            let with = width + change;
-            self.held = Some((with - own, share));
-            asks.set_bars_held(held(with - own, with));
-            (change, true)
+            self.held = Some(holds);
+            let high = if changes { (to.height * scale).round() as u32 } else { pixels_high };
+            asks.set_bars_held(if asked.bars { held(to.bars, if changes { to.width() } else { width }, high) } else { None });
+            to
         } else {
-            let given = self.held.take().map_or(0.0, |(given, _)| given).min(width - 1.0).max(0.0);
+            let own = without(width, height, self.held.take());
             asks.set_bars_held(None);
-            (-given, true)
+            // (Not looked at from here on, perhaps: its own size is no longer known.)
+            if self.aside.is_none() {
+                self.own = Aside::default();
+            }
+            Parts { wide: 0.0, bars: 0.0, ..own }
         };
-        if by == 0.0 {
-            return settled;
+        // (Under half a point to change: as it is.)
+        if whole || ((to.width() - width).abs() < 0.5 && (to.height - height).abs() < 0.5) {
+            return true;
         }
-        window.widen(by, width, height);
+        self.put_at(asked, [width, height], [to.width(), to.height], window);
         // (Looked at once more at its new size: what it holds said in the pixels it really has.)
         false
+    }
+
+    /// The window made `to` points from `from`, the picture in its middle staying where it is on the screen; where the
+    /// window would then leave what its screen has for windows, it is moved inside, and how far is kept: the next
+    /// change counts from the picture's own place, and with nothing asked any more the window stands there again (unless the
+    /// player moved it since).
+    fn put_at(&mut self, asked: Sides, from: [f64; 2], to: [f64; 2], window: &impl BarsWindow) {
+        let units = window.units();
+        let (Some([x, y, w, h]), Some(screen)) = (window.frame(), screen_under(window)) else {
+            return window.place([(from[0] - to[0]) / 2.0 * units, (from[1] - to[1]) / 2.0 * units], to[0], to[1]);
+        };
+        let (at, long, middle) = ([x, y], [w, h], [x + w / 2.0, y + h / 2.0]);
+        let put = self.put.filter(|p| (p.at[0] - x).abs() < 1.5 && (p.at[1] - y).abs() < 1.5);
+        let off = put.map_or([0.0; 2], |p| p.off);
+        // Whether another screen shows the window's edge at `edge` on the axis `i`.
+        let elsewhere = |i: usize, edge: f64| {
+            let mut point = middle;
+            point[i] = edge;
+            let mut on = false;
+            window.screens(&mut |s| on |= s.frame != screen.frame && (0..2).all(|k| (s.frame[k]..=s.frame[k] + s.frame[k + 2]).contains(&point[k])));
+            on
+        };
+        let mut stands = [0.0; 2];
+        let mut place = [0.0; 2];
+        for i in 0..2 {
+            let more = (to[i] - from[i]) * units;
+            place[i] = at[i] + off[i] - more / 2.0;
+            stands[i] = place[i];
+            // (Smaller at its own place, or everything given back at the place it had: never moved for it.)
+            if (more > 0.0 || off[i] != 0.0) && (asked.any() || put.is_none()) {
+                let (from, to) = (screen.work[i], screen.work[i] + screen.work[i + 2]);
+                let start = if elsewhere(i, at[i]) { from.min(at[i]) } else { from };
+                let end = if elsewhere(i, at[i] + long[i]) { to.max(at[i] + long[i]) } else { to };
+                stands[i] = kept_in(place[i], long[i] + more, start, end);
+            }
+        }
+        window.place([stands[0] - x, stands[1] - y], to[0], to[1]);
+        self.placed = self.own.size.filter(|&own| near(own, from)).map(|_| to);
+        self.put = Some(Put { at: stands, off: [place[0] - stands[0], place[1] - stands[1]] });
+        eprintln!("[window] {:.0} x {:.0} points for the picture's sides (was {:.0} x {:.0}), at {:.0},{:.0}", to[0], to[1], from[0], from[1], stands[0], stands[1]);
     }
 }
 
@@ -260,6 +554,23 @@ impl WindowAsks {
     /// the right one). Full screen is left as it is; a change asked there is made when it is left.
     pub fn set_side_bars(&self, on: bool) {
         self.side_bars.set(on);
+    }
+
+    /// A wide picture while the window is a window: the window grows wider into its screen's full screen's shape, the
+    /// 4:3 picture in its middle staying its size and place, and goes back when it is asked no more. Full screen is
+    /// left as it is; a change asked there is made when it is left.
+    pub fn set_wide(&self, on: bool) {
+        self.wide.set(on);
+    }
+
+    /// Whether a wide picture is asked.
+    pub fn wide(&self) -> bool {
+        self.wide.get()
+    }
+
+    /// Everything asked beside the 4:3 picture.
+    pub fn sides(&self) -> Sides {
+        Sides { wide: self.wide(), bars: self.side_bars() }
     }
 
     /// Whether the side bars are asked.
@@ -341,6 +652,10 @@ impl WindowAsks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BARS: Sides = Sides { wide: false, bars: true };
+    const WIDE: Sides = Sides { wide: true, bars: false };
+    const BOTH: Sides = Sides { wide: true, bars: true };
 
     #[test]
     fn a_window_grows_by_what_its_bars_lack() {
@@ -430,19 +745,20 @@ mod tests {
     }
 
     /// A window on the Mac as its side bars see it, for the tests: its frame in points (x, y, width, height: its
-    /// inside), 2 pixels a point, the screens there are (their frames and their full screens' bar shares), the mouse's
-    /// button and its edge held or not, and how many times its width was changed.
+    /// inside), 2 pixels a point, the screens there are (their frames, all of each for windows, and their full screens'
+    /// bar shares), the mouse's button and its edge held or not, and how many times its width was changed.
     struct Fake {
         frame: Cell<[f64; 4]>,
         screens: Vec<([f64; 4], f64)>,
         mouse: Cell<bool>,
         edge: Cell<bool>,
+        filled: Cell<Filled>,
         changes: Cell<u32>,
     }
 
     impl Fake {
         fn new(frame: [f64; 4], screens: Vec<([f64; 4], f64)>) -> Fake {
-            Fake { frame: Cell::new(frame), screens, mouse: Cell::new(false), edge: Cell::new(false), changes: Cell::new(0) }
+            Fake { frame: Cell::new(frame), screens, mouse: Cell::new(false), edge: Cell::new(false), filled: Cell::new(Filled::No), changes: Cell::new(0) }
         }
         fn width(&self) -> f64 {
             self.frame.get()[2]
@@ -462,10 +778,13 @@ mod tests {
         fn frame(&self) -> Option<[f64; 4]> {
             Some(self.frame.get())
         }
-        fn screens(&self, each: &mut dyn FnMut([f64; 4], f64)) {
+        fn screens(&self, each: &mut dyn FnMut(Screen)) {
             for &(frame, share) in &self.screens {
-                each(frame, share);
+                each(Screen { frame, work: frame, share });
             }
+        }
+        fn filled(&self) -> Filled {
+            self.filled.get()
         }
         fn edge_dragged(&self) -> bool {
             self.edge.get()
@@ -473,9 +792,10 @@ mod tests {
         fn mouse_held(&self) -> bool {
             self.mouse.get()
         }
-        fn widen(&self, by: f64, width: f64, height: f64) {
+        fn place(&self, by: [f64; 2], width: f64, height: f64) {
+            assert_ne!(self.filled.get(), Filled::Whole, "a window that fills its screen is never made another size");
             let [x, y, _, _] = self.frame.get();
-            self.frame.set([x - by / 2.0, y, width + by, height]);
+            self.frame.set([x + by[0], y + by[1], width, height]);
             self.changes.set(self.changes.get() + 1);
         }
     }
@@ -483,7 +803,7 @@ mod tests {
     /// `n` turns of the window's loop at 120 a second, from `now` on.
     fn turns(bars: &mut SideBars, window: &Fake, asks: &WindowAsks, now: &mut Instant, n: u32) {
         for _ in 0..n {
-            bars.follow(true, window, asks, *now);
+            bars.follow(BARS, window, asks, *now);
             *now += Duration::from_micros(8_333);
         }
     }
@@ -501,7 +821,7 @@ mod tests {
         let window = Fake::new([200.0, 100.0, 896.0, 672.0], vec![laptop, tv]);
         let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
         // Opened on the laptop with the bars asked: 176 points wider, the picture where it was.
-        bars.look(true, &window, &asks);
+        bars.look(BARS, &window, &asks);
         turns(&mut bars, &window, &asks, &mut now, 10);
         assert_eq!((window.frame.get(), window.changes.get()), ([112.0, 100.0, 1072.0, 672.0], 1));
         assert_eq!(asks.bars_held(), Some(([2144, 1344], 1792)));
@@ -549,8 +869,287 @@ mod tests {
         assert_eq!((window.width(), window.changes.get()), (own + widened_by(own, 1000.0, tv.1), 5), "what the bars lack, once let go");
         assert_eq!(window.width(), 1600.0);
         // The bars asked no more: its own width again.
-        bars.follow(false, &window, &asks, now);
-        assert_eq!((window.width(), asks.bars_held(), bars.idle(false)), (own, None, true));
+        bars.follow(Sides::default(), &window, &asks, now);
+        assert_eq!((window.width(), asks.bars_held(), bars.idle(Sides::default())), (own, None, true));
+    }
+
+    /// Turns asked `sides`, until it has settled.
+    fn asked(bars: &mut SideBars, sides: Sides, window: &Fake, asks: &WindowAsks, now: &mut Instant) {
+        turns_of(bars, sides, window, asks, now, 40);
+    }
+
+    fn turns_of(bars: &mut SideBars, sides: Sides, window: &Fake, asks: &WindowAsks, now: &mut Instant, n: u32) {
+        for _ in 0..n {
+            bars.follow(sides, window, asks, *now);
+            *now += Duration::from_micros(8_333);
+        }
+    }
+
+    /// Widescreen in a window (the owner, Dec 27): the window takes its screen's shape at its own height, the 4:3
+    /// picture in its middle where it was, and goes back; with the readout's bars beside the wide picture where the
+    /// screen has room, and none, never a narrower picture, where it has not. In every order of the two rows the window
+    /// ends as those rows alone make it.
+    #[test]
+    fn a_window_goes_wide_and_back() {
+        let tv = ([0.0, 0.0, 1920.0, 1080.0], bar_share(1920.0, 1080.0).unwrap());
+        let own = [500.0, 100.0, 896.0, 672.0];
+        let window = Fake::new(own, vec![tv]);
+        let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
+        let frame = |sides: Sides| match (sides.wide, sides.bars) {
+            (false, false) => own,
+            (true, true) => [200.0, 100.0, 1496.0, 672.0],
+            _ => [350.0, 100.0, 1196.0, 672.0],
+        };
+        let all = [Sides::default(), WIDE, BARS, BOTH];
+        for from in all {
+            for to in all {
+                for sides in [from, to] {
+                    asked(&mut bars, sides, &window, &asks, &mut now);
+                    assert_eq!(window.frame.get(), frame(sides), "{from:?} then {to:?}, at {sides:?}");
+                    let held = match (sides.wide, sides.bars) {
+                        (_, false) => None,
+                        (false, true) => Some(([2392, 1344], 1792)),
+                        (true, true) => Some(([2992, 1344], 2392)),
+                    };
+                    assert_eq!(asks.bars_held(), held, "the picture laid by all of the window but its bars: {sides:?}");
+                }
+            }
+        }
+        // A laptop's screen with no room for both: the wide picture stands, the bars do not.
+        let small = Fake::new([100.0, 40.0, 896.0, 672.0], vec![([0.0, 0.0, 1280.0, 720.0], bar_share(1280.0, 720.0).unwrap())]);
+        let (mut bars, asks) = (SideBars::default(), WindowAsks::default());
+        asked(&mut bars, BOTH, &small, &asks, &mut now);
+        assert_eq!((small.width(), asks.bars_held()), (1196.0, Some(([2392, 1344], 2392))), "no bars: all of it the picture's");
+        asked(&mut bars, BARS, &small, &asks, &mut now);
+        assert_eq!((small.width(), asks.bars_held()), (1196.0, Some(([2392, 1344], 1792))));
+        // A 4:3 screen's full screen is no wider: nothing to add.
+        let old = Fake::new([10.0, 10.0, 896.0, 672.0], vec![([0.0, 0.0, 1600.0, 1200.0], 0.0)]);
+        let mut bars = SideBars::default();
+        asked(&mut bars, WIDE, &old, &asks, &mut now);
+        assert_eq!((old.width(), old.changes.get()), (896.0, 0));
+    }
+
+    /// A wide window the player sizes is theirs: it never changes by itself after, and Off gives back only what stands
+    /// beside the 4:3 picture, which keeps its size. One already as wide as asked is left as it is. One that fills the
+    /// screen (maximised) is left until it is let go of that.
+    #[test]
+    fn a_wide_window_the_player_sized_is_theirs() {
+        let screens = vec![([0.0, 0.0, 1920.0, 1080.0], bar_share(1920.0, 1080.0).unwrap())];
+        let (asks, mut now) = (WindowAsks::default(), Instant::now());
+        for (size, back) in [([1000.0, 672.0], 896.0), ([800.0, 672.0], 800.0), ([1196.0, 800.0], 1066.666), ([1700.0, 672.0], 1400.0)] {
+            let window = Fake::new([300.0, 100.0, 896.0, 672.0], screens.clone());
+            let mut bars = SideBars::default();
+            asked(&mut bars, WIDE, &window, &asks, &mut now);
+            window.edge.set(true);
+            window.frame.set([300.0, 100.0, size[0], size[1]]);
+            asked(&mut bars, WIDE, &window, &asks, &mut now);
+            window.edge.set(false);
+            asked(&mut bars, WIDE, &window, &asks, &mut now);
+            assert_eq!((window.width(), window.changes.get()), (size[0], 1), "{size:?}: as the player left it");
+            asked(&mut bars, Sides::default(), &window, &asks, &mut now);
+            assert!((window.width() - back).abs() < 0.01, "{size:?}: {} for {back}", window.width());
+        }
+        let window = Fake::new([100.0, 100.0, 1500.0, 672.0], screens.clone());
+        let mut bars = SideBars::default();
+        asked(&mut bars, WIDE, &window, &asks, &mut now);
+        asked(&mut bars, Sides::default(), &window, &asks, &mut now);
+        assert_eq!((window.width(), window.changes.get()), (1500.0, 0), "wide of itself: nothing added, nothing taken");
+        // Switched while it fills the screen: made once it has its own size again; and the other way round.
+        let window = Fake::new([300.0, 100.0, 896.0, 672.0], screens);
+        let mut bars = SideBars::default();
+        for (from, to, width) in [(896.0, WIDE, 1196.0), (1196.0, Sides::default(), 896.0)] {
+            let small = window.frame.get();
+            window.filled.set(Filled::Whole);
+            window.frame.set([0.0, 0.0, 1920.0, 1050.0]);
+            asked(&mut bars, to, &window, &asks, &mut now);
+            assert_eq!(window.width(), 1920.0);
+            window.filled.set(Filled::No);
+            window.frame.set(small);
+            assert_eq!(window.width(), from);
+            asked(&mut bars, to, &window, &asks, &mut now);
+            assert_eq!(window.width(), width, "{to:?}");
+        }
+    }
+
+    /// The game's 4:3 picture as it stands on the screen: across, down, and its width.
+    fn picture(window: &Fake, asks: &WindowAsks) -> [f64; 3] {
+        let [x, y, w, h] = window.frame.get();
+        let own = asks.bars_held().filter(|b| b.0 == [(w * 2.0).round() as u32, (h * 2.0).round() as u32]).map_or(w, |b| f64::from(b.1) / 2.0);
+        let wide = (h * 4.0 / 3.0).min(own);
+        [x + (w - wide) / 2.0, y + (h - wide * 0.75) / 2.0, wide]
+    }
+
+    fn stands(a: [f64; 3], b: [f64; 3]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1.5)
+    }
+
+    fn tv() -> Vec<([f64; 4], f64)> {
+        vec![([0.0, 0.0, 1920.0, 1080.0], bar_share(1920.0, 1080.0).unwrap())]
+    }
+
+    const ALL: [Sides; 4] = [Sides { wide: false, bars: false }, WIDE, BARS, BOTH];
+
+    /// The rule whole: from a window of any shape the two rows, switched in any order, never move or resize the 4:3
+    /// picture where the screen has room, and with both off the window stands as it did.
+    #[test]
+    fn no_switch_moves_the_picture() {
+        for own in [[500.0, 200.0, 896.0, 672.0], [480.0, 20.0, 960.0, 1010.0], [500.0, 200.0, 890.0, 672.0], [500.0, 200.0, 895.0, 672.0], [500.0, 200.0, 1000.0, 672.0], [700.0, 200.0, 500.0, 800.0], [360.0, 200.0, 1200.0, 672.0]] {
+            let window = Fake::new(own, tv());
+            let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
+            let first = picture(&window, &asks);
+            for from in ALL {
+                for to in ALL {
+                    for sides in [from, to, Sides::default()] {
+                        asked(&mut bars, sides, &window, &asks, &mut now);
+                        let [x, _, w, h] = window.frame.get();
+                        assert!(stands(picture(&window, &asks), first), "{own:?}, {from:?} then {to:?}, at {sides:?}: {:?} for {first:?}", picture(&window, &asks));
+                        assert!(x >= 0.0 && x + w <= 1920.0);
+                        assert!(!sides.wide || w > h * 4.0 / 3.0 + 100.0, "{own:?}: wide");
+                    }
+                    assert_eq!(window.frame.get(), own, "{from:?} then {to:?}, then nothing");
+                }
+            }
+        }
+    }
+
+    /// Maximised or snapped and let go, whatever was switched before and meanwhile, the window ends as the rows alone
+    /// make it. (Before: 1496 points maximised and let go came back 1796, and 1532 with Widescreen Off.)
+    #[test]
+    fn a_window_filled_and_let_go_is_as_its_rows_make_it() {
+        let own = [500.0, 100.0, 896.0, 672.0];
+        let alone = |sides| {
+            let window = Fake::new(own, tv());
+            asked(&mut SideBars::default(), sides, &window, &WindowAsks::default(), &mut Instant::now());
+            window.frame.get()
+        };
+        for before in ALL {
+            for meanwhile in ALL {
+                for after in ALL {
+                    for (filled, at) in [(Filled::Whole, [0.0, 0.0, 1920.0, 1017.0]), (Filled::Part, [0.0, 0.0, 960.0, 1010.0])] {
+                        let window = Fake::new(own, tv());
+                        let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
+                        asked(&mut bars, before, &window, &asks, &mut now);
+                        let its = window.frame.get();
+                        for late in [false, true] {
+                            // (Windows says it a moment after the size, coming and going.)
+                            window.frame.set(at);
+                            if late {
+                                turns_of(&mut bars, before, &window, &asks, &mut now, 5);
+                            }
+                            window.filled.set(filled);
+                            asked(&mut bars, before, &window, &asks, &mut now);
+                            assert_eq!(window.frame.get(), at, "left as the player put it");
+                            asked(&mut bars, meanwhile, &window, &asks, &mut now);
+                            window.frame.set(its);
+                            if late && filled == Filled::Part {
+                                turns_of(&mut bars, meanwhile, &window, &asks, &mut now, 5);
+                            }
+                            window.filled.set(Filled::No);
+                            asked(&mut bars, meanwhile, &window, &asks, &mut now);
+                            assert_eq!(window.frame.get(), alone(meanwhile), "{before:?}, then {meanwhile:?} while {filled:?}");
+                            asked(&mut bars, before, &window, &asks, &mut now);
+                            assert_eq!(window.frame.get(), its, "{before:?}, {meanwhile:?} meanwhile, {filled:?}");
+                        }
+                        window.filled.set(filled);
+                        window.frame.set(at);
+                        asked(&mut bars, after, &window, &asks, &mut now);
+                        window.filled.set(Filled::No);
+                        window.frame.set(its);
+                        asked(&mut bars, after, &window, &asks, &mut now);
+                        assert_eq!(window.frame.get(), alone(after), "{before:?}, then {after:?} while {filled:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A moment at another shape, made by hand (the Mac's own tiling says nothing either), forgets nothing: back at its
+    /// size, Off gives the sides back.
+    #[test]
+    fn a_narrow_moment_forgets_nothing() {
+        for (sides, wide) in [(WIDE, 1196.0), (BOTH, 1496.0), (BARS, 1196.0)] {
+            for moment in [[0.0, 0.0, 960.0, 1010.0], [100.0, 100.0, 700.0, 672.0], [0.0, 0.0, 1920.0, 1017.0]] {
+                let window = Fake::new([500.0, 100.0, 896.0, 672.0], tv());
+                let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
+                asked(&mut bars, sides, &window, &asks, &mut now);
+                let its = window.frame.get();
+                assert_eq!(its[2], wide);
+                window.edge.set(true);
+                window.frame.set(moment);
+                asked(&mut bars, sides, &window, &asks, &mut now);
+                window.frame.set(its);
+                asked(&mut bars, sides, &window, &asks, &mut now);
+                window.edge.set(false);
+                asked(&mut bars, sides, &window, &asks, &mut now);
+                assert_eq!(window.frame.get(), its, "{sides:?}, a moment at {moment:?}");
+                asked(&mut bars, Sides::default(), &window, &asks, &mut now);
+                assert_eq!(window.frame.get(), [500.0, 100.0, 896.0, 672.0], "{sides:?}, a moment at {moment:?}, then Off");
+            }
+        }
+    }
+
+    /// Near its screen's edge the window grows inside what the screen has for windows, never past it, and what that
+    /// moved it is given back with the sides. One the player moved since stays where they moved it.
+    #[test]
+    fn a_window_stays_inside_its_screen() {
+        for own in [[156.0, 156.0, 896.0, 672.0], [1000.0, 156.0, 896.0, 672.0], [0.0, 0.0, 896.0, 672.0], [156.0, 60.0, 960.0, 1010.0]] {
+            let window = Fake::new(own, tv());
+            let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
+            for from in ALL {
+                for to in ALL {
+                    for sides in [from, to] {
+                        asked(&mut bars, sides, &window, &asks, &mut now);
+                        let [x, _, w, _] = window.frame.get();
+                        assert!(x >= 0.0 && x + w <= 1920.0, "{own:?}, {sides:?}: {x}, {w} wide");
+                    }
+                    asked(&mut bars, Sides::default(), &window, &asks, &mut now);
+                    assert_eq!(window.frame.get(), own, "{from:?}, {to:?}, then nothing");
+                }
+            }
+            asked(&mut bars, BOTH, &window, &asks, &mut now);
+            window.put(300.0, 200.0);
+            let [_, _, w, _] = window.frame.get();
+            asked(&mut bars, Sides::default(), &window, &asks, &mut now);
+            assert_eq!(window.frame.get()[0], 300.0 + (w - own[2]) / 2.0, "from where the player put it");
+        }
+    }
+
+    /// Made very large with both rows on, the window stays as it was made, its bars with it. (Before: 1784 x 1001
+    /// became 1484 by itself, with no bars.)
+    #[test]
+    fn a_large_window_keeps_its_size_and_its_bars() {
+        let window = Fake::new([500.0, 40.0, 896.0, 672.0], tv());
+        let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
+        asked(&mut bars, BOTH, &window, &asks, &mut now);
+        window.frame.set([60.0, 10.0, 1784.0, 1001.0]);
+        asked(&mut bars, BOTH, &window, &asks, &mut now);
+        assert_eq!(window.frame.get(), [60.0, 10.0, 1784.0, 1001.0]);
+        assert_eq!(asks.bars_held(), Some(([3568, 2002], 2968)), "300 points of bars");
+    }
+
+    /// The wide window on another screen takes that one's shape and comes back as it was; one the player sized keeps
+    /// their size on both.
+    #[test]
+    fn a_wide_window_on_another_screen() {
+        let laptop = ([1920.0, 0.0, 1352.0, 848.0], bar_share(1352.0, 848.0).unwrap());
+        for (size, there) in [(None, 1072.0), (Some(1000.0), 1000.0)] {
+            let window = Fake::new([500.0, 100.0, 896.0, 672.0], [tv(), vec![laptop]].concat());
+            let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
+            asked(&mut bars, WIDE, &window, &asks, &mut now);
+            if let Some(w) = size {
+                window.frame.set([350.0, 100.0, w, 672.0]);
+                asked(&mut bars, WIDE, &window, &asks, &mut now);
+            }
+            let first = window.width();
+            window.put(2000.0, 100.0);
+            asked(&mut bars, WIDE, &window, &asks, &mut now);
+            assert_eq!(window.width(), there);
+            window.put(300.0, 100.0);
+            asked(&mut bars, WIDE, &window, &asks, &mut now);
+            assert_eq!(window.width(), first);
+            asked(&mut bars, Sides::default(), &window, &asks, &mut now);
+            assert_eq!(window.width(), 896.0);
+        }
     }
 
     /// A window left across the edge of two screens of other shapes (review Dec 4, O8): the laptop, and beside it a
@@ -563,7 +1162,7 @@ mod tests {
         let tv = ([1352.0, 200.0, 1920.0, 1080.0], bar_share(1920.0, 1080.0).unwrap());
         let window = Fake::new([200.0, 100.0, 896.0, 672.0], vec![laptop, tv]);
         let (asks, mut bars, mut now) = (WindowAsks::default(), SideBars::default(), Instant::now());
-        bars.look(true, &window, &asks);
+        bars.look(BARS, &window, &asks);
         turns(&mut bars, &window, &asks, &mut now, 10);
         assert_eq!(window.width(), 1072.0, "the laptop's bars");
         // Dragged and let go across the edge: 490 points on the laptop (all 672 of its height), 582 on the television

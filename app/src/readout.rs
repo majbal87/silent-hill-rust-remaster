@@ -57,13 +57,26 @@
 //! graphs' rows as many as the height then leaves, 8 at most; 2 points kept to the window's edge and to the picture, 4
 //! to the top, 10 to the bottom (a screen's round corners).
 
+//!
+//! On Windows the numbers are engine_machine's, not macmon's, and what differs is in readout/windows.rs: the reading taken
+//! in, the boxes shown (none for a number the PC does not tell), the letters. The rest is one code for both.
+
+#[cfg(windows)]
+mod windows;
+
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ab_glyph::{Font, FontVec, PxScale, ScaleFont, VariableFont, point};
+use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use engine::window::Readout as Level;
 use engine::window::Side;
+#[cfg(target_os = "macos")]
+use ab_glyph::VariableFont;
+#[cfg(target_os = "macos")]
+use macmon::Sampler;
+#[cfg(windows)]
+use windows::{Sampler, below_the_game, load_faces, sampler};
 
 /// macmon's pace: one reading a second.
 const EVERY: Duration = Duration::from_secs(1);
@@ -227,6 +240,8 @@ impl Degrees {
 }
 
 /// What macmon's screen keeps between readings (its tui's stores).
+// (The neural engine's and the chip's watts are the Mac's alone.)
+#[cfg_attr(windows, allow(dead_code))]
 #[derive(Clone, Debug, Default)]
 pub struct Kept {
     /// Each kind of processor core, lowest first, by macmon's label (E, P, S).
@@ -285,6 +300,7 @@ impl Kept {
 
     /// macmon's boxes in its order: each kind of core, the graphics card, the memory; then the watts of the processor,
     /// the graphics card, the neural engine and the whole Mac. `columns`: the bars a box shows.
+    #[cfg(target_os = "macos")]
     fn panels(&self, columns: usize) -> Vec<Panel> {
         let mut panels: Vec<Panel> = self
             .tiers
@@ -491,6 +507,7 @@ pub struct Faces {
 }
 
 /// A system font of even columns (SF Mono on a Mac, else Menlo or Monaco); none: no readout.
+#[cfg(target_os = "macos")]
 fn load_faces() -> Option<Faces> {
     let face = |weight: f32| {
         ["/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Menlo.ttc", "/System/Library/Fonts/Monaco.ttf"].iter().find_map(|path| {
@@ -791,7 +808,7 @@ fn run(shared: &Shared, device: &wgpu::Device) {
     };
     // macmon's sampler and what its screen keeps: made when the fuller level is first asked, let go when it is left;
     // none after it failed.
-    let mut reads: Option<Option<(macmon::Sampler, Kept)>> = None;
+    let mut reads: Option<Option<(Sampler, Kept)>> = None;
     let mut readings = 0u64;
     let mut pictures = None;
     let mut rate = Rate { word: shared.pictures.load(Ordering::Acquire) };
@@ -888,6 +905,7 @@ fn take_reading<S, M, E: std::fmt::Display>(reads: &mut Option<Option<(S, Kept)>
 }
 
 /// This thread at the system's utility priority: its work never runs ahead of the game's threads.
+#[cfg(target_os = "macos")]
 fn below_the_game() {
     // SAFETY: sets this thread's own class; no pointers.
     unsafe {
@@ -976,6 +994,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn macmons_boxes_in_macmons_order() {
         let (_, kept) = example();
         let panels = kept.panels(14);
@@ -1203,6 +1222,7 @@ mod tests {
         let start = Instant::now();
         std::thread::spawn(move || {
             // SAFETY: sets this thread's own class; no pointers.
+            #[cfg(target_os = "macos")]
             unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0) };
             let mut wobble = 0x2545_F491_4F6C_DD1Du64;
             for n in 1u64.. {
@@ -1304,6 +1324,7 @@ mod tests {
     /// cargo test -p app macmon_reads_this_mac -- --ignored --nocapture
     #[test]
     #[ignore]
+    #[cfg(target_os = "macos")]
     fn macmon_reads_this_mac() {
         let started = Instant::now();
         let Some(mut sampler) = sampler() else { return };
@@ -1350,6 +1371,7 @@ mod tests {
     /// thread does. cargo test --release -p app its_cost_on_the_processor -- --ignored --nocapture
     #[test]
     #[ignore]
+    #[cfg(target_os = "macos")]
     fn its_cost_on_the_processor() {
         fn used() -> f64 {
             // SAFETY: fills the struct given; no pointers kept.

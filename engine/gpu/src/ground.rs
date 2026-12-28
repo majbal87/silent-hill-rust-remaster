@@ -75,6 +75,10 @@ pub use objects::{PlacementGround, RoomTake, placement_file, read_placement, wri
 /// Metres a texel of the atlas covers.
 pub(crate) const TEXEL: f32 = 0.06;
 const GUTTER: u32 = 1;
+
+/// Where a copy from a buffer into a picture may start: Direct3D 12 takes multiples of 512 only (elsewhere a row's own
+/// 256, which every copy here is a multiple of already).
+pub(crate) const COPY_START: u64 = if cfg!(windows) { 512 } else { wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64 };
 /// A chart's numbers as the trace reads them (trace.wgsl `CHART_WORDS`, four each): its corners, facing, place and layer,
 /// then its corners' own facings (`chart`).
 pub(crate) const CHART: usize = 44;
@@ -1009,7 +1013,7 @@ impl Ground {
         let waiting = std::mem::take(&mut self.texels_waiting);
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let row = |size: &[u32; 2]| (size[0] * 4).next_multiple_of(align);
-        let total: u64 = waiting.iter().filter(|w| matches!(w.2, Texels::Here(_))).map(|(_, size, _)| u64::from(row(size)) * u64::from(size[1])).sum();
+        let total: u64 = waiting.iter().filter(|w| matches!(w.2, Texels::Here(_))).map(|(_, size, _)| (u64::from(row(size)) * u64::from(size[1])).next_multiple_of(COPY_START)).sum();
         let made = (total > 0).then(|| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("ground texels"), size: total, usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: true })
         });
@@ -1024,7 +1028,7 @@ impl Ground {
                     for (y, line) in texels.chunks_exact(size[0] as usize).enumerate() {
                         view[from as usize + y * row as usize..][..line.len() * 4].copy_from_slice(line.as_flattened());
                     }
-                    end += u64::from(row) * u64::from(size[1]);
+                    end += (u64::from(row) * u64::from(size[1])).next_multiple_of(COPY_START);
                     (made, from, row)
                 }
                 _ => continue,

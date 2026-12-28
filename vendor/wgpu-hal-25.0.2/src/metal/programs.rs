@@ -25,57 +25,20 @@
 //! from their text, today's way (device.rs, create_render_pipeline and create_compute_pipeline), counted and said once.
 //! `dry_here`: on this thread nothing is compiled and no pipeline made (a stand-in answers): for listing every text.
 
-use core::fmt::Write as _;
 use core::hash::Hash as _;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::borrow::ToOwned as _;
-use std::path::PathBuf;
 use std::string::{String, ToString as _};
 use std::sync::OnceLock;
 use std::vec::Vec;
-use std::{eprintln, format};
+use std::format;
+
+// (What every system shares: the file's form and reading, the counts, the listing.)
+use crate::programs::{Fnv, held, loaded, not_loaded};
+pub(super) use crate::programs::{dry, module_id, not_made, on, second_refused};
+pub use crate::programs::{counts, dry_here, old_way_here, reading, set_file};
 
 /// What the keys are made with: changed whenever the text a key stands for could change (naga, this folder).
 const SALT: &[u8] = b"Remaster programs 1, naga 25.0.1, wgpu-hal 25.0.2";
-const MAGIC: &[u8; 8] = b"SHPROGS2";
-
-/// FNV-1a, 128 bits: the same on every Mac and in every build.
-pub(super) struct Fnv(u128);
-
-impl Fnv {
-    pub(super) const fn new() -> Self {
-        Self(0x6c62272e07bb014262b821756295c58d)
-    }
-    fn bytes(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 ^= b as u128;
-            self.0 = self.0.wrapping_mul(0x0000000001000000000000000000013B);
-        }
-    }
-}
-
-impl core::hash::Hasher for Fnv {
-    fn write(&mut self, bytes: &[u8]) {
-        self.bytes(bytes);
-    }
-    fn finish(&self) -> u64 {
-        (self.0 as u64) ^ ((self.0 >> 64) as u64)
-    }
-}
-
-impl core::fmt::Write for Fnv {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        self.bytes(s.as_bytes());
-        Ok(())
-    }
-}
-
-/// A module's own part of the key: everything naga holds of it.
-pub(super) fn module_id(module: &naga::Module) -> u128 {
-    let mut h = Fnv::new();
-    let _ = write!(h, "{module:?}");
-    h.0
-}
 
 /// What a stage's text is made from.
 pub(super) struct Ask<'a> {
@@ -146,216 +109,25 @@ impl Facts {
     }
 }
 
-/// The programs file: the magic, how many, the dictionary's length; the dictionary; a line each sorted by key (key, where,
-/// the packed length, the facts' length, the length unpacked); then each program packed, its facts and its library.
-struct File {
-    file: std::fs::File,
-    dictionary: Option<zstd::dict::DecoderDictionary<'static>>,
-    index: Vec<(u128, u64, u32, u32, u32)>,
-}
-
-impl File {
-    fn open(path: &std::path::Path) -> Option<Self> {
-        use std::os::unix::fs::FileExt as _;
-        let file = std::fs::File::open(path).ok()?;
-        let mut head = [0u8; 16];
-        file.read_exact_at(&mut head, 0).ok()?;
-        if &head[..8] != MAGIC {
-            return None;
-        }
-        let n = u32::from_le_bytes([head[8], head[9], head[10], head[11]]) as usize;
-        let dictionary_len = u32::from_le_bytes([head[12], head[13], head[14], head[15]]) as usize;
-        let mut dictionary = std::vec![0u8; dictionary_len];
-        file.read_exact_at(&mut dictionary, 16).ok()?;
-        let mut lines = std::vec![0u8; n * 40];
-        file.read_exact_at(&mut lines, 16 + dictionary_len as u64).ok()?;
-        let index: Vec<(u128, u64, u32, u32, u32)> = lines
-            .chunks_exact(40)
-            .map(|l| {
-                let (mut key, mut at) = ([0u8; 16], [0u8; 8]);
-                key.copy_from_slice(&l[..16]);
-                at.copy_from_slice(&l[16..24]);
-                let n = |from: usize| u32::from_le_bytes([l[from], l[from + 1], l[from + 2], l[from + 3]]);
-                (u128::from_le_bytes(key), u64::from_le_bytes(at), n(24), n(28), n(32))
-            })
-            .collect();
-        let dictionary = (!dictionary.is_empty()).then(|| zstd::dict::DecoderDictionary::copy(&dictionary));
-        index.is_sorted_by_key(|l| l.0).then_some(Self { file, dictionary, index })
-    }
-    fn get(&self, key: u128) -> Option<(Facts, Vec<u8>)> {
-        use std::os::unix::fs::FileExt as _;
-        let (_, at, packed, facts, whole) = self.index[self.index.binary_search_by_key(&key, |l| l.0).ok()?];
-        let mut bytes = std::vec![0u8; packed as usize];
-        self.file.read_exact_at(&mut bytes, at).ok()?;
-        let mut unpack = match &self.dictionary {
-            Some(d) => zstd::bulk::Decompressor::with_prepared_dictionary(d).ok()?,
-            None => zstd::bulk::Decompressor::new().ok()?,
-        };
-        let mut bytes = unpack.decompress(&bytes, whole as usize).ok()?;
-        if bytes.len() != whole as usize || facts > whole {
-            return None;
-        }
-        let read = Facts::read(core::str::from_utf8(&bytes[..facts as usize]).ok()?)?;
-        bytes.drain(..facts as usize);
-        Some((read, bytes))
-    }
-}
-
-enum Mode {
-    Off,
-    Read(File),
-    /// Texts listed; with a file besides, only those it does not hold.
-    Dump(PathBuf, parking_lot::Mutex<hashbrown::HashMap<u128, u64>>, Option<File>),
-}
-
-static NAMED: OnceLock<PathBuf> = OnceLock::new();
-static MODE: OnceLock<Mode> = OnceLock::new();
-/// Stages loaded from the file; stages not in it (made today's way); stages in it the Mac did not load, or loaded and
-/// then made no pipeline of (the same).
-static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-
-std::thread_local! {
-    /// The stages this thread made today's way though a programs file is read (`old_way_here`).
-    static OLD_WAY: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
-}
-
-/// `n` more stages made today's way though a programs file is read (`which` of `COUNTS`: 1 not in it, 2 not taken by
-/// the Mac), counted for all and for this thread. How many of that kind there were before.
-fn old_way(which: usize, n: u64) -> u64 {
-    OLD_WAY.with(|o| o.set(o.get() + n));
-    COUNTS[which].fetch_add(n, Relaxed)
-}
-
-/// How many stages this thread made today's way so far though a programs file is read: those the file does not hold,
-/// those the Mac did not load, those it loaded and then made no pipeline of.
-pub fn old_way_here() -> u64 {
-    OLD_WAY.with(|o| o.get())
-}
-
-/// The programs file to use, named before the first program is made (the app's own, inside its bundle).
-pub fn set_file(path: PathBuf) {
-    let _ = NAMED.set(path);
-}
-
-/// Stages loaded from the programs file, stages it does not hold, stages it holds that the Mac did not load or made no
-/// pipeline of.
-pub fn counts() -> [u64; 3] {
-    [COUNTS[0].load(Relaxed), COUNTS[1].load(Relaxed), COUNTS[2].load(Relaxed)]
-}
-
-/// Whether a programs file is read: a stage whose key it holds is loaded from it (the lookup's own condition, so the
-/// two never disagree); false with none, or with SH_PROGRAMS=off.
-pub fn reading() -> bool {
-    matches!(mode(), Mode::Read(_) | Mode::Dump(_, _, Some(_)))
-}
-
-fn mode() -> &'static Mode {
-    MODE.get_or_init(|| {
-        let asked = std::env::var("SH_PROGRAMS").unwrap_or_default();
-        let read = |path: &std::path::Path| match File::open(path) {
-            Some(file) => {
-                eprintln!("[programs] {}: {} programs' first stage carried", path.display(), file.index.len());
-                Mode::Read(file)
-            }
-            None => {
-                eprintln!("[programs] {}: not a programs file, every program made as before", path.display());
-                Mode::Off
-            }
-        };
-        if asked == "off" {
-            Mode::Off
-        } else if let Some(dir) = asked.strip_prefix("dump:") {
-            let _ = std::fs::create_dir_all(dir);
-            Mode::Dump(PathBuf::from(dir), Default::default(), NAMED.get().and_then(|p| File::open(p)))
-        } else if let Some(file) = asked.strip_prefix("read:") {
-            read(std::path::Path::new(file))
-        } else if let Some(path) = NAMED.get().filter(|p| p.exists()) {
-            read(path)
-        } else {
-            Mode::Off
-        }
-    })
-}
-
-/// Whether a key is of any use (a file read or texts listed).
-pub(super) fn on() -> bool {
-    !matches!(mode(), Mode::Off)
-}
-
 /// The stage of `key` from the programs file: its library, its function and its facts. None: make it today's way.
 pub(super) fn load(device: &metal::DeviceRef, key: u128) -> Option<(metal::Library, metal::Function, Facts)> {
-    let (Mode::Read(file) | Mode::Dump(_, _, Some(file))) = mode() else { return None };
-    let Some((facts, bytes)) = file.get(key) else {
-        old_way(1, 1);
-        return None;
-    };
-    let loaded = device.new_library_with_data(&bytes).and_then(|library| library.get_function(&facts.name, None).map(|f| (library, f)));
-    match loaded {
+    let (facts, bytes) = held(key, Facts::read)?;
+    let made = device.new_library_with_data(&bytes).and_then(|library| library.get_function(&facts.name, None).map(|f| (library, f)));
+    match made {
         Ok((library, function)) => {
-            COUNTS[0].fetch_add(1, Relaxed);
+            loaded();
             Some((library, function, facts))
         }
         Err(e) => {
-            if old_way(2, 1) == 0 {
-                eprintln!("[programs] this Mac does not load the carried programs ({e}): made as before");
-            }
+            not_loaded(&e);
             None
         }
     }
 }
 
-/// A pipeline of `stages` stages loaded from the file that the Mac then did not make (`error`: the second compile
-/// stage's, or whatever stopped it): its stages are made from their text, today's way, by the caller; here they are
-/// counted with those the Mac did not load, no longer with those loaded. Said once.
-pub(super) fn not_made(stages: u32, error: &dyn core::fmt::Display) {
-    static SAID: AtomicBool = AtomicBool::new(false);
-    COUNTS[0].fetch_sub(u64::from(stages), Relaxed);
-    old_way(2, u64::from(stages));
-    if !SAID.swap(true, Relaxed) {
-        eprintln!("[programs] this Mac makes no pipeline of the carried programs ({error}): made from their text as before");
-    }
-}
-
-/// (A check, SH_PROGRAMS_SECOND=refuse) Every pipeline of stages loaded from the file is taken as one the Mac did not
-/// make, so the fall-back (`not_made`) runs for each.
-pub(super) fn second_refused() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("SH_PROGRAMS_SECOND").is_ok_and(|v| v == "refuse"))
-}
-
-/// (SH_PROGRAMS=dump) The text and facts of `key` written down, once; a key that stands for two texts is said.
+/// (SH_PROGRAMS=dump) The text and facts of `key` written down (programs.rs, `dump`).
 pub(super) fn dump(key: u128, source: &str, facts: &Facts) {
-    let Mode::Dump(dir, seen, _) = mode() else { return };
-    let text = {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        source.hash(&mut h);
-        core::hash::Hasher::finish(&h)
-    };
-    match seen.lock().insert(key, text) {
-        None => {
-            let _ = std::fs::write(dir.join(format!("{key:032x}.metal")), source);
-            let _ = std::fs::write(dir.join(format!("{key:032x}.info")), facts.write());
-        }
-        Some(before) if before != text => {
-            eprintln!("[programs] KEY CLASH {key:032x}: two texts under one key");
-            let _ = std::fs::write(dir.join(format!("{key:032x}.clash")), source);
-        }
-        Some(_) => {}
-    }
-}
-
-std::thread_local! {
-    static DRY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
-}
-
-/// On this thread, from now (until turned off): no text compiled and no pipeline made, a stand-in answers each; the
-/// texts are still written and listed (SH_PROGRAMS=dump). For listing every program's text; a stand-in is never drawn.
-pub fn dry_here(on: bool) {
-    DRY.with(|d| d.set(on));
-}
-
-pub(super) fn dry() -> bool {
-    DRY.with(|d| d.get())
+    crate::programs::dump(key, "metal", source, &facts.write());
 }
 
 pub(super) struct StandIn {

@@ -240,7 +240,7 @@ fn put_in(data: &Path, carried: &Path, tell: Tell<'_>) -> Result<(), String> {
         }
         let into = data.join(folder);
         let _ = std::fs::remove_dir_all(&into);
-        let moved = std::fs::rename(making.join(folder), &into);
+        let moved = convert::move_folder(&making.join(folder), &into);
         let _ = std::fs::remove_dir_all(&making);
         moved.map_err(|e| format!("{}: {e}", into.display()))?;
     }
@@ -415,7 +415,7 @@ fn objects(data: &Path, bake: Bake, tell: Tell<'_>) -> Result<(), String> {
     std::fs::write(making.join(OBJECTS).join(STAMP), OBJECTS_VERSION).map_err(|e| format!("the objects' grounding's stamp: {e}"))?;
     std::fs::write(making.join(OBJECTS).join(FADES), FADES_VERSION).map_err(|e| format!("the bus's roof's stamp: {e}"))?;
     let _ = std::fs::remove_dir_all(&into);
-    let moved = std::fs::rename(making.join(OBJECTS), &into);
+    let moved = convert::move_folder(&making.join(OBJECTS), &into);
     let _ = std::fs::remove_dir_all(&making);
     moved.map_err(|e| format!("{}: {e}", into.display()))?;
     eprintln!("[app] the still objects' grounding traced: {made} of {} placements in {:.0} s", listing.placements.len(), started.elapsed().as_secs_f64());
@@ -494,7 +494,7 @@ fn rooms(data: &Path, bake: Bake, tell: Tell<'_>) -> Result<(), String> {
     std::fs::write(making.join("grounding").join(STAMP), VERSION).map_err(|e| format!("the grounding's stamp: {e}"))?;
     std::fs::write(making.join("grounding").join(FADES), FADES_VERSION).map_err(|e| format!("the bus's roof's stamp: {e}"))?;
     let _ = std::fs::remove_dir_all(&into);
-    let moved = std::fs::rename(making.join("grounding"), &into);
+    let moved = convert::move_folder(&making.join("grounding"), &into);
     let _ = std::fs::remove_dir_all(&making);
     moved.map_err(|e| format!("{}: {e}", into.display()))?;
     eprintln!("[app] the rooms' grounding traced: {made} bakes of {all} ({} rooms, then the bus's roof's step) in {:.0} s", placed.len(), started.elapsed().as_secs_f64());
@@ -537,8 +537,12 @@ mod tests {
             }
         })
         .unwrap();
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(data.join("grounding.making-1").exists(), "the step writes");
+        // (On a busy computer its thread may start late.)
+        let started = Instant::now();
+        while !data.join("grounding.making-1").exists() {
+            assert!(started.elapsed() < Duration::from_secs(10), "the step writes");
+            std::thread::sleep(Duration::from_millis(2));
+        }
         assert!(stop_beside(Duration::from_secs(10)), "ended before the deadline");
         std::fs::remove_dir_all(&data).unwrap();
         std::thread::sleep(Duration::from_millis(100));

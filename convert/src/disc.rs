@@ -390,7 +390,8 @@ impl Image {
 }
 
 /// The `.bin` file a `.cue` sheet names, checked to be one MODE2/2352 track, and where in it the track starts (its
-/// INDEX 01, a sector; 0 when the sheet gives none). The sheet read as its text: UTF-8 (a leading byte order mark
+/// INDEX 01, a sector; 0 when the sheet gives none). Only a file in the sheet's own folder (`beside`): a sheet is a
+/// stranger's text, and could name any place of the player's computer or of the network. The sheet read as its text: UTF-8 (a leading byte order mark
 /// dropped), UTF-16 by its mark, else a byte a letter (an older Windows tool's); its words in any letter case.
 fn bin_of_cue(cue: &Path) -> Result<(PathBuf, u32), String> {
     let bytes = std::fs::read(cue).map_err(|e| format!("{}: {e}", cue.display()))?;
@@ -408,6 +409,7 @@ fn bin_of_cue(cue: &Path) -> Result<(PathBuf, u32), String> {
             if bin.is_some() {
                 return Err("the cue sheet names more than one file".into());
             }
+            let name = beside(name).ok_or_else(|| format!("the cue sheet names no file: {name:?}"))?;
             bin = Some(cue.parent().unwrap_or(Path::new(".")).join(name));
         } else if let Some(rest) = after_word(line, "TRACK") {
             tracks.push(rest.split_whitespace().nth(1).unwrap_or("").to_string());
@@ -424,6 +426,16 @@ fn bin_of_cue(cue: &Path) -> Result<(PathBuf, u32), String> {
         (Some(_), _) => Err(format!("the cue sheet's tracks are {tracks:?}, not one MODE2/2352 track")),
         (None, _) => Err("the cue sheet names no file".into()),
     }
+}
+
+/// The file's own name in what a cue sheet's FILE names (none: there is none): what follows its last `/` or `\`. Most
+/// tools write the name alone; some write the whole path the image had where it was made (Brasero, older Windows tools)
+/// or `./` before the name, and the image is beside its sheet all the same. On either system, a sheet being made on the
+/// other. (On Windows no name holds a `:`: `C:game.bin` is a drive's.)
+fn beside(named: &str) -> Option<&str> {
+    let name = named.rsplit(['/', '\\']).next()?;
+    let name = if cfg!(windows) { name.rsplit(':').next()? } else { name };
+    matches!(Path::new(name).components().next(), Some(std::path::Component::Normal(_))).then_some(name)
 }
 
 /// A cue sheet's bytes as text: UTF-8 with its byte order mark dropped, UTF-16 by its mark, else (not UTF-8) each byte
@@ -650,6 +662,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Whatever a sheet names, the file opened is in the sheet's own folder: the names tools write are as they were, a path
+    /// is its last part, and a name that is no file's is refused.
+    #[test]
+    fn only_a_file_beside_the_sheet_is_opened() {
+        let dir = folder("beside");
+        let cue = dir.join("game.cue");
+        let named = |file: &str| {
+            std::fs::write(&cue, format!("FILE {file} BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n")).unwrap();
+            bin_of_cue(&cue).map(|(bin, _)| bin)
+        };
+        for name in ["Silent Hill (USA).bin", "Silent Hill [SLUS-00707] (v1.1).BIN", "Harry's disc, 1 & 2 100% #1.bin", "silent.hill.v1.1.img", ".hidden.bin", "a..b.bin", "Ночь 静岡.bin"] {
+            assert_eq!(named(&format!("\"{name}\"")), Ok(dir.join(name)), "as it was: {name}");
+        }
+        assert_eq!(named("SLUS_007.BIN"), Ok(dir.join("SLUS_007.BIN")), "without quotes");
+        for path in [
+            "./g a.bin", ".\\g a.bin", "../g a.bin", "..\\..\\g a.bin", "discs/g a.bin", "discs\\g a.bin", "/home/me/g a.bin", "file:///home/me/g a.bin",
+            "C:\\Games\\Silent Hill\\g a.bin", "C:/Games/g a.bin", "\\g a.bin", "\\\\pc\\share\\g a.bin", "//pc/share/g a.bin", "\\/pc\\share/g a.bin",
+            "\\\\pc@80\\share\\g a.bin", "\\\\?\\UNC\\pc\\share\\g a.bin", "\\\\?\\C:\\g a.bin", "\\\\.\\pipe\\g a.bin", "\\??\\UNC\\pc\\share\\g a.bin",
+        ] {
+            assert_eq!(named(&format!("\"{path}\"")), Ok(dir.join("g a.bin")), "{path}");
+        }
+        for none in ["", ".", "..", "discs/", "C:\\", "\\\\pc\\share\\", "discs\\.."] {
+            assert!(named(&format!("\"{none}\"")).is_err(), "no file: {none:?}");
+        }
+        // (A drive's own folder, and a file's second stream.)
+        #[cfg(windows)]
+        for (path, name) in [("C:g a.bin", "g a.bin"), ("g a.bin:more", "more")] {
+            assert_eq!(named(&format!("\"{path}\"")), Ok(dir.join(name)), "{path}");
+        }
+        // The image opened by a path that led elsewhere is the one beside the sheet.
+        std::fs::write(dir.join("g a.bin"), small_image(&[("SYSTEM.CNF", b"BOOT = x")])).unwrap();
+        named("\"\\\\pc\\share\\g a.bin\"").unwrap();
+        assert!(matches!(open(&cue).err().expect("refused"), Refusal::NotSilentHill(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A .bin that holds its track's pregap before it (the sheet's INDEX 01 after 0) is read from INDEX 01 on: its file
     /// system found, the image read as from its track's first sector.
     #[test]
@@ -672,21 +720,25 @@ mod tests {
     /// as no disc image.
     #[test]
     fn a_bin_beside_a_cue_that_does_not_open_is_said() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = folder("unopened");
         std::fs::write(dir.join("renamed.bin"), small_image(&[])).unwrap();
         let cue = dir.join("game.cue");
         std::fs::write(&cue, "FILE \"Silent Hill (USA).bin\" BINARY\n  TRACK 01 MODE2/2352\n").unwrap();
         let refusal = open(&cue).err().expect("refused");
         assert!(matches!(refusal, Refusal::Unopened(ref why) if why.contains("Silent Hill (USA).bin")), "{refusal}");
-        let locked = dir.join("locked.bin");
-        std::fs::write(&locked, small_image(&[])).unwrap();
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let cue = dir.join("locked.cue");
-        std::fs::write(&cue, "FILE \"locked.bin\" BINARY\n  TRACK 01 MODE2/2352\n").unwrap();
-        let refusal = open(&cue).err().expect("refused");
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(matches!(refusal, Refusal::Unopened(ref why) if why.contains("ermission")), "{refusal}");
+        // (Not ours to read: by the Mac's way of saying so.)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = dir.join("locked.bin");
+            std::fs::write(&locked, small_image(&[])).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let cue = dir.join("locked.cue");
+            std::fs::write(&cue, "FILE \"locked.bin\" BINARY\n  TRACK 01 MODE2/2352\n").unwrap();
+            let refusal = open(&cue).err().expect("refused");
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(matches!(refusal, Refusal::Unopened(ref why) if why.contains("ermission")), "{refusal}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,0 +1,35 @@
+What a Windows player reads in the files of app/inside, where the tree's own words are the Mac's or the workshop's.
+tools/release/inside_windows.py lays them when the app is packed: under a file's name, the lines that begin with "-" stand
+in the tree's file, once and in this order, and the "+" lines take their place. All of them are comments but two: HDR Off
+(the owner, Dec 27, 2026) and Widescreen On (the owner, Dec 28, 2026) for a new player. A line of the tree's that is changed there and not here stops the pack.
+
+== settings.txt
+-# Silent Hill Rust Remaster: the looks, effects and feel as the owner tuned them (his Efficient game, Dec 1, 2026).
++# Silent Hill Rust Remaster: the looks, effects and feel the game starts with.
+-# The game opens in full screen, as his does (there the Mac's Game Mode comes on); the green button or Cmd+Ctrl+F leaves it.
++# The game opens in full screen; Alt+Enter leaves it, and goes back.
+-hdr=lit
++hdr=off
++picture.widescreen=on
+
+== feel-playing.txt
+-# The controller feel as the game plays it: each moment from the profile it picks in SH Studio's Controls page.
+-# SH Studio writes this file at its start and at each save, and the game follows it. Change the feel in SH Studio.
+-# SH Studio's controller feel (its Controls page writes this; it can be edited by hand too).
++# The controller feel as the game plays it, moment by moment. The game reads this file when it starts.
+-# A sound of the game on the controller (the Mac plays it as always): speaker %, feel % (felt in the grips);
++# A sound of the game on the controller (the PC plays it as always): speaker %, feel % (felt in the grips);
+
+== note.txt
+-# SH Studio's X Note page: the window's note (Continue and Skip), relative to the window.
++# The window's note (Continue and Skip), relative to the window.
+
+== on-harry/flashlight-1-game/made.txt
+-# player's prepared game at each start (app/src/on_harry_made.rs). SH Studio's copy of the design has them as mesh.obj
+-# and picture.png, the same.
++# player's prepared game at each start.
+
+== on-harry/radio-1-game/made.txt
+-# player's prepared game at each start (app/src/on_harry_made.rs). SH Studio's copy of the design has them as mesh.obj
+-# and picture.png, the same.
++# player's prepared game at each start.

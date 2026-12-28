@@ -192,15 +192,19 @@ fn turn(v: V3, a: V3, b: V3) -> V3 {
     [0, 1, 2].map(|k| v[k] * cosine + aside[k] * sine + round[k] * ahead * (1.0 - cosine))
 }
 
+/// The system's own sha256 sum, for the tests: the Mac's shasum, on Windows the one that comes with Git.
+#[cfg(test)]
+pub const SHA256: (&str, &[&str]) = if cfg!(windows) { ("sha256sum", &[]) } else { ("/usr/bin/shasum", &["-a", "256"]) };
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The sha256 of `bytes`, by the Mac's own shasum.
+    /// The sha256 of `bytes`, by the system's own shasum.
     fn sum(bytes: &[u8]) -> String {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        let mut c = Command::new("/usr/bin/shasum").args(["-a", "256"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut c = Command::new(SHA256.0).args(SHA256.1).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         c.stdin.take().unwrap().write_all(bytes).unwrap();
         let out = c.wait_with_output().unwrap();
         String::from_utf8(out.stdout).unwrap().split(' ').next().unwrap().to_string()

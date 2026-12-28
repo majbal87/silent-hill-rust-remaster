@@ -401,10 +401,9 @@ fn help(w: &World, row: i32) -> String {
         READOUT_ROW => match w.window.readout {
             Readout::Off => "No numbers on the screen".into(),
             Readout::FrameRate => "Pictures a second, at the top".into(),
-            Readout::Full => "Frame rate and the Mac's load".into(),
+            Readout::Full => format!("Frame rate and the {}'s load", engine::window::COMPUTER),
         },
-        DISPLAY_ROW if w.window.in_fullscreen => "Cmd F or Alt Enter: window".into(),
-        DISPLAY_ROW => "Cmd F or Alt Enter: full screen".into(),
+        DISPLAY_ROW => format!("{}: {}", if cfg!(windows) { "Alt Enter" } else { "Cmd F or Alt Enter" }, if w.window.in_fullscreen { "window" } else { "full screen" }),
         _ => match (p.resolution, below) {
             (Resolution::Native, _) => "The screen's own pixels".into(),
             (_, false) => "As the screen's pixels: Native".into(),
@@ -888,7 +887,7 @@ mod tests {
         step(&mut w, SIDE_ROW, -1);
         assert_eq!(w.window.readout_side, Side::Right, "Left or Right: the other side");
         step(&mut w, READOUT_ROW, 1);
-        assert_eq!((w.window.readout, row(&w)), (Readout::Full, ("Full".to_string(), "Frame_rate_and_the_Mac's_load".to_string())));
+        assert_eq!((w.window.readout, row(&w)), (Readout::Full, ("Full".to_string(), format!("Frame_rate_and_the_{}'s_load", engine::window::COMPUTER))));
         // No room beside the picture (the window tells): both rows say so while it is on; Off says nothing of it.
         w.window.readout_no_room = true;
         assert_eq!((help(&w, READOUT_ROW).as_str(), help(&w, SIDE_ROW).as_str()), ("No_room_beside_the_picture_here", "No_room_beside_the_picture_here"));
@@ -1009,7 +1008,7 @@ mod tests {
             }
         }
         // (The held line that was 302 pixels wide, and the longest there are, are among them.)
-        for line in ["With_Full_Color_or_Neo_Dither", "No_room_beside_the_picture_here", "The_original's_dots_and_red_edge", "The_original's_colors_and_dither", "Cmd_F_or_Alt_Enter:_window"] {
+        for line in ["With_Full_Color_or_Neo_Dither", "No_room_beside_the_picture_here", "The_original's_dots_and_red_edge", "The_original's_colors_and_dither", if cfg!(windows) { "Alt_Enter:_window" } else { "Cmd_F_or_Alt_Enter:_window" }] {
             assert!(lines.contains(line), "{line} not met: {lines:#?}");
         }
     }

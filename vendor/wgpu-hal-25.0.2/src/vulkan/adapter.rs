@@ -2210,6 +2210,8 @@ impl super::Adapter {
             naga_options,
             #[cfg(feature = "renderdoc")]
             render_doc: Default::default(),
+            #[cfg(windows)]
+            made: crate::programs::Made::new(),
             counters: Default::default(),
         };
 

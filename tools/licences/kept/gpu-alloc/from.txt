@@ -1,0 +1,7 @@
+The libraries of the gpu-alloc project (Windows: Vulkan's memory), whose packages carry no notice file.
+library: gpu-alloc
+library: gpu-alloc-types
+licence: MIT OR Apache-2.0
+from: https://github.com/zakarumych/gpu-alloc, the repository's own license/MIT and license/APACHE as at commit
+  61020bdcb4eb04fca6bbf748aeb9570e859236e0 (the one gpu-alloc 0.6.2 names; the same two files at 7ddd1fe5, the one
+  gpu-alloc-types 0.3.1 names).

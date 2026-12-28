@@ -10,7 +10,7 @@
 //! the game's flashlight and radio, so they are made here, the same, from the player's prepared game (`made.txt` names
 //! the item: on_harry_made.rs).
 
-use std::path::Path;
+use std::path::{Component, Path};
 
 use engine::settings::Settings;
 use game::chars::on_harry::{DesignFiles, Rgba};
@@ -21,8 +21,7 @@ pub fn read(settings: &Settings, folder: &Path, data: &Path) -> Vec<DesignFiles>
     let mut out: Vec<DesignFiles> = Vec::new();
     for (key, line) in settings.under("on_harry.") {
         let id = line.split('|').next().unwrap_or("").trim();
-        let plain = !id.is_empty() && Path::new(id).components().count() == 1 && !id.starts_with('.');
-        if !plain || out.iter().any(|d| d.id == id) {
+        if !plain(id) || out.iter().any(|d| d.id == id) {
             continue;
         }
         match design(&crate::inside::or_carried(folder.join(id), &format!("on-harry/{id}")), id, data) {
@@ -31,6 +30,13 @@ pub fn read(settings: &Settings, folder: &Path, data: &Path) -> Vec<DesignFiles>
         }
     }
     out
+}
+
+/// Whether `id` is a folder's name and nothing more: no path, no drive and no other computer (`\\?\UNC\pc\share` is one
+/// part of a path too), whoever wrote the settings.
+fn plain(id: &str) -> bool {
+    let mut parts = Path::new(id).components();
+    matches!((parts.next(), parts.next()), (Some(Component::Normal(_)), None)) && !id.starts_with('.')
 }
 
 fn design(dir: &Path, id: &str, data: &Path) -> Result<DesignFiles, String> {
@@ -57,4 +63,24 @@ fn png(path: &Path) -> Result<Rgba, String> {
         t => return Err(err(&format!("{t:?}: not a picture read here"))),
     };
     Ok(Rgba { w: info.width, h: info.height, px })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A design is a folder's name; what names any other place is none.
+    #[test]
+    fn a_design_is_a_plain_name() {
+        for id in ["flashlight-1-game", "radio-1-game", "My lamp (2)"] {
+            assert!(plain(id), "{id}");
+        }
+        for id in ["", ".", "..", ".hidden", "../lamp", "a/b", "/lamp", "//pc/share", "//pc/share/lamp"] {
+            assert!(!plain(id), "{id}");
+        }
+        #[cfg(windows)]
+        for id in ["C:", "C:lamp", "C:\\lamp", "a\\b", "\\lamp", "\\\\pc\\share", "\\\\?\\UNC\\pc\\share", "\\\\?\\C:", "\\\\.\\pipe"] {
+            assert!(!plain(id), "{id}");
+        }
+    }
 }

@@ -1,0 +1,139 @@
+# The Windows release (the setup file, the zip and the source it was built from), built here from the tagged commit, so
+# anyone can read in this run's log that it came from that commit. The Mac's has a workflow of its own (release.yml, tags v*).
+# - On the tag windows-v<version> (the version the app carries, app/macos/VERSION): the three files are ADDED to a release
+#   page, v<version> unless said otherwise (UPLOAD_TO below): the page that holds the Mac's game too. Nothing on it is
+#   replaced, deleted or edited (tools/release/upload-windows.sh).
+# - On windows-v<version>-<anything>, a trial: the same build, kept with the run for 7 days, on no release page.
+#   (To try the upload too: the variable or input below names a DRAFT made for it.)
+# - By hand (Actions, Run workflow; GitHub shows the button only for a workflow that is on the main branch).
+# - On a public repository the provenance of all three is signed (gh attestation verify <the file> -R <owner/repo>); in a
+#   private one that step is left out, as in the Mac's workflow. Every address is of the repository the run is in.
+# The carried files come from the zip built on a PC, on a draft release named windows-v<version> that is never published.
+# Pinned: the runner's Windows (windows-2022, which has the Windows SDK 10.0.22621.0), Rust 1.101.0, Microsoft's compiler
+# of Visual Studio 2022 17.14.47 and Inno Setup 7.1.1 (tools/release/toolchain-windows.sh, their files by sha256),
+# the crates (Cargo.lock), Microsoft's shader compiler (app/windows/compiler.txt), Python 3.13.17 (its zlib writes the
+# zip), every action by its commit. Not made from source, carried: tools/release/fetch-carried-windows.sh.
+name: Release for Windows
+
+on:
+  push:
+    tags: ['windows-v*']
+  workflow_dispatch:
+    inputs:
+      upload_to:
+        description: The release page the files are added to (empty = none, the run's artifact only)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    permissions:
+      contents: write       # the files added to the release page; a draft is read with it too
+      id-token: write       # the provenance's signature
+      attestations: write   # the provenance kept with the repository
+    env:
+      # Where the files go: by hand, what was typed; on the version's own tag, the repository's variable WINDOWS_UPLOAD_TO
+      # (Settings, Actions, Variables) or, with none, "version" = v<version>; on a trial tag that variable's DRAFT or nothing.
+      UPLOAD_TO: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_to || github.event_name == 'push' && (vars.WINDOWS_UPLOAD_TO || 'version') || '' }}
+      CARGO_TERM_COLOR: never
+      CARGO_TERM_PROGRESS_WHEN: never
+    steps:
+      # (Git for Windows writes every line end anew unless told not to; the build reads the files as they are.)
+      - name: Files as they are in the commit
+        run: git config --global core.autocrlf false
+
+      - name: The commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag names the app's version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(tr -d ' \r\n' < app/macos/VERSION)
+          case "$TAG" in "windows-v$version") echo "tag $TAG, version $version" ;;
+            "windows-v$version"-?*) echo "tag $TAG, version $version, a trial" ;;
+            *) echo "::error::the tag $TAG does not name the version the app carries ($version, app/macos/VERSION)"; exit 1 ;; esac
+
+      - name: The carried files, from this version's zip built on a PC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tools/release/fetch-carried-windows.sh "$(cygpath -u "$RUNNER_TEMP")/carried"
+
+      - name: Python 3.13.17
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.17'
+
+      - name: Rust 1.101.0, Microsoft's compiler 14.44.35207 (17.14.47), Inno Setup 7.1.1
+        run: bash tools/release/toolchain-windows.sh "$(cygpath -u "$RUNNER_TEMP")/tools"
+
+      - name: Microsoft's shader compiler 1.9.2602.24
+        run: bash tools/fetch-compiler-windows.sh "$(cygpath -u "$RUNNER_TEMP")/compiler"
+
+      - name: The app, its zip and its setup file
+        env:
+          PACK_FULL_SPEED: '1'
+        run: |
+          t=$(cygpath -u "$RUNNER_TEMP")
+          bash tools/release/build-windows.sh "$t/out" "$t/carried" "$t/compiler" "$t/tools/env.sh" "$t/tools/inno/ISCC.exe"
+          echo "--- every file of the app, the zip and the setup file, by sha256"
+          cat "$t/out/contents.sha256"
+
+      - name: The provenance of all three (public repository only)
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/out/Silent-Hill-Rust-Remaster-*-Setup.exe
+            ${{ runner.temp }}/out/Silent-Hill-Rust-Remaster-*-Windows.zip
+            ${{ runner.temp }}/out/Silent-Hill-Rust-Remaster-*-Windows-source.zip
+
+      # (Before the upload: should that stop, they are not lost.)
+      - name: Keep the list of every file, and the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-list-and-program
+          path: |
+            ${{ runner.temp }}/out/contents.sha256
+            ${{ runner.temp }}/out/*/Silent Hill Rust Remaster.exe
+          retention-days: 7
+          if-no-files-found: error
+
+      # (Not in a private repository: the files are over 700 MB, and a private one's artifacts have 500 MB on GitHub's free
+      # plan. There the list above says whether the build equals ours; the files themselves can go to a draft: UPLOAD_TO.)
+      - name: Keep the three files with the run (public repository only)
+        if: ${{ !github.event.repository.private }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: |
+            ${{ runner.temp }}/out/Silent-Hill-Rust-Remaster-*-Setup.exe
+            ${{ runner.temp }}/out/Silent-Hill-Rust-Remaster-*-Windows.zip
+            ${{ runner.temp }}/out/Silent-Hill-Rust-Remaster-*-Windows-source.zip
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Add the files to the release page
+        if: startsWith(github.ref, 'refs/tags/') && env.UPLOAD_TO != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tools/release/upload-windows.sh "$(cygpath -u "$RUNNER_TEMP")/out" "$UPLOAD_TO"

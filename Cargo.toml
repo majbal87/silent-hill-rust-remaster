@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["engine/core", "engine/platform", "engine/sound", "engine/sound-exact", "engine/gpu", "game", "convert", "app"]
+members = ["engine/core", "engine/platform", "engine/gamepads", "engine/sound", "engine/sound-exact", "engine/gpu", "engine/machine", "game", "convert", "app"]
 
 [workspace.package]
 version = "0.1.0"

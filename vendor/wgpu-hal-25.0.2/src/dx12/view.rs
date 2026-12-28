@@ -2,6 +2,10 @@ use windows::Win32::Graphics::{Direct3D12, Dxgi};
 
 use crate::auxil;
 
+/// (The Remaster) A shader's red read from the picture's second channel, green and blue 0, alpha 1
+/// (D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(1, 4, 4, 5)).
+const STENCIL_IN_RED: u32 = 1 | (4 << 3) | (4 << 6) | (5 << 9) | (1 << 12);
+
 pub(super) struct ViewDescriptor {
     dimension: wgt::TextureViewDimension,
     pub aspects: crate::FormatAspects,
@@ -46,7 +50,13 @@ impl ViewDescriptor {
         let mut desc = Direct3D12::D3D12_SHADER_RESOURCE_VIEW_DESC {
             Format: self.srv_uav_format?,
             ViewDimension: Direct3D12::D3D12_SRV_DIMENSION_UNKNOWN,
-            Shader4ComponentMapping: Direct3D12::D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            // (The Remaster, as wgpu 30's #9520: a stencil is in the picture's second channel, and a shader reads it from
+            // the first.)
+            Shader4ComponentMapping: if self.aspects == crate::FormatAspects::STENCIL {
+                STENCIL_IN_RED
+            } else {
+                Direct3D12::D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING
+            },
             Anonymous: Default::default(),
         };
 

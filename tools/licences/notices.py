@@ -12,9 +12,10 @@ a program built from them. Every way an app is put together here calls this at t
 tools/dev-app.sh; an installer outside the tree calls it from the tree its program was built from), so the notices are
 always this build's: nothing is kept in git that could go stale.
 
-The list: 'cargo metadata --locked' for this Mac's kind (the same Cargo.lock the build reads): every package the app's
-own package reaches, the ones that only run while it is built too; the tree's own packages are not libraries. A package
-outside the registry (vendor/) is one like any other. With them the Rust standard library, built into every program:
+The list: 'cargo tree --locked' for this computer's kind, a Mac or a Windows PC (the same Cargo.lock the build reads):
+every package the app's own package is built from there, the ones that only run while it is built too; the tree's own
+packages are not libraries. ('cargo metadata' alone says too much: it asks each library for what every system wants of
+it, so a Mac's list would name the libraries of Windows' way to the graphics card.) A package outside the registry (vendor/) is one like any other. With them the Rust standard library, built into every program:
 the toolchain's own COPYRIGHT and two licences, and beside libraries.txt its makers' own page of the notices of what the
 standard library itself is built from (rust-standard-library.html, where the toolchain carries one).
 
@@ -30,9 +31,10 @@ It stops, with a plain line, and writes nothing, when:
 - a library has no notice file, neither its own nor a kept one, or its kept one is for another licence;
 - a hand-written note (app/macos/licences/<library>.txt) names another version than the build carries;
 - the Rust toolchain's own notices are not found;
-- the builder's home folder or account name stands anywhere in the result (a shared app names nobody).
+- the builder's home folder, or their account as a folder of users or home, stands anywhere in the result (a shared app
+  names nobody). The bare account name is not looked for: it may be a word or a name the notices hold (test, john).
 """
-import json, os, pwd, re, subprocess, sys
+import json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -56,7 +58,7 @@ class Stop(Exception):
 
 
 def run(*cmd):
-    done = subprocess.run(cmd, capture_output=True, text=True)
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         raise Stop("%s failed: %s" % (" ".join(cmd[:2]), done.stderr.strip()[-400:]))
     return done.stdout
@@ -127,22 +129,19 @@ def libraries():
     host = re.search(r"^host: (.+)$", run("rustc", "-vV"), re.M).group(1)
     data = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", host,
                           "--manifest-path", os.path.join(ROOT, "Cargo.toml")))
-    packages = {p["id"]: p for p in data["packages"]}
-    nodes = {n["id"]: n for n in data["resolve"]["nodes"]}
-    own = set(data["workspace_members"])
-    start = [i for i in own if packages[i]["name"] == APP]
-    if len(start) != 1:
-        raise Stop("the tree has no one package named %s" % APP)
-    reached, todo = set(), start
-    while todo:
-        i = todo.pop()
-        if i in reached:
-            continue
-        reached.add(i)
-        todo += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] in (None, "build") for k in d["dep_kinds"])]
+    packages = {(p["name"], p["version"]): p for p in data["packages"]}
+    if len(packages) != len(data["packages"]):
+        raise Stop("two packages of one name and version from two places: which of them the app is built from is not known")
+    own = {(p["name"], p["version"]) for p in data["packages"] if p["id"] in set(data["workspace_members"])}
+    # (Each line: the name, the version with a v before it, and where from when it is not the registry.)
+    built = run("cargo", "tree", "--locked", "--package", APP, "--target", host, "--edges", "normal,build", "--prefix", "none",
+                "--no-dedupe", "--format", "{p}", "--manifest-path", os.path.join(ROOT, "Cargo.toml"))
+    reached = {(name, version[1:]) for name, version in (line.split()[:2] for line in built.splitlines() if line.strip())}
+    if not reached & own or not reached <= set(packages):
+        raise Stop("cargo's two lists of the build do not fit each other: %s" % sorted(reached - set(packages))[:5])
     keep = kept()
     out, used = [], set()
-    for i in sorted(reached - own, key=lambda i: (packages[i]["name"].lower(), packages[i]["version"])):
+    for i in sorted(reached - own, key=lambda i: (i[0].lower(), i[1])):
         p = packages[i]
         name, version, stated = p["name"], p["version"], (p.get("license") or "").strip()
         if not stated or not takable(stated):
@@ -184,6 +183,12 @@ def rust():
         if len(files) == 3:
             where = "https://www.rust-lang.org" + (", its own page of notices beside this file: " + RUST_PAGE[1] if page else "")
             return ("The Rust standard library", version, "MIT OR Apache-2.0", where, files), page
+    # Rust's own installer (rustup, as on Windows) lays the same out another way: the licences' texts in a folder, and the
+    # copyrights, the standard library's own among them, in its page.
+    texts = os.path.join(root, "share", "doc", "rust", "licenses")
+    files = [(f, text_of(os.path.join(texts, f))) for f in ("MIT.txt", "Apache-2.0.txt") if os.path.isfile(os.path.join(texts, f))]
+    if page and len(files) == 2:
+        return ("The Rust standard library", version, "MIT OR Apache-2.0", "https://www.rust-lang.org, its own page of notices beside this file: " + RUST_PAGE[1], files), page
     raise Stop("the Rust toolchain's own notices (COPYRIGHT, LICENSE-MIT, LICENSE-APACHE) are not under %s nor its share/doc" % root)
 
 
@@ -199,6 +204,20 @@ def notes(all_libraries):
         said = re.search(r"version ([0-9][0-9A-Za-z.+-]*[0-9A-Za-z])", text_of(os.path.join(NOTES, f)))
         if name in versions and said and said.group(1) not in versions[name]:
             raise Stop("app/macos/licences/%s names version %s, the build carries %s: correct the note" % (f, said.group(1), ", ".join(sorted(versions[name]))))
+
+
+def builder():
+    """The builder's home folder, and their account as a folder of users or home, as this system names them."""
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        return home, home.replace(os.sep, "/"), *accounts(os.path.basename(home), os.environ.get("USERNAME", ""))
+    import pwd
+    me = pwd.getpwuid(os.getuid())
+    return home, me.pw_dir, *accounts(me.pw_name)
+
+
+def accounts(*names):
+    return [place + slash + n for n in names if n for place in ("Users", "home") for slash in ("\\", "/", "\\\\")]
 
 
 def made():
@@ -233,8 +252,7 @@ def made():
     files = {OUT: "\n".join(lines) + "\n"}
     if page:
         files[RUST_PAGE[1]] = page + "\n"
-    me = pwd.getpwuid(os.getuid())
-    for word in (os.path.expanduser("~"), me.pw_dir, me.pw_name):
+    for word in builder():
         for name, text in files.items():
             if word and len(word) > 2 and re.search(r"(?<![A-Za-z0-9])" + re.escape(word) + r"(?![A-Za-z0-9])", text, re.I):
                 raise Stop("the builder's home folder or account name stands in the notices (%s): find where before any copy is shared" % name)

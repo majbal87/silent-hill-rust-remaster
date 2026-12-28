@@ -457,15 +457,18 @@ mod tests {
             assert!(bytes(&look()) == bytes(&healthy), "{case}: the same bytes, nothing else in the folder");
         }
         // The app's folder closed to writing (as a full disk is): the start cannot make them again.
-        use std::os::unix::fs::PermissionsExt;
-        let writable = |yes: bool| std::fs::set_permissions(&app, std::fs::Permissions::from_mode(if yes { 0o755 } else { 0o555 })).unwrap();
-        std::fs::remove_file(&paper).unwrap();
-        assert_eq!(session(ready(&dir, &data)), (true, 1));
-        writable(false);
-        let closed = ready(&dir, &data);
-        assert!(matches!(closed, Err(Unmade::Folder(_))), "{closed:?}");
-        assert_eq!(session(closed), (false, 1), "the others kept are read");
-        writable(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let writable = |yes: bool| std::fs::set_permissions(&app, std::fs::Permissions::from_mode(if yes { 0o755 } else { 0o555 })).unwrap();
+            std::fs::remove_file(&paper).unwrap();
+            assert_eq!(session(ready(&dir, &data)), (true, 1));
+            writable(false);
+            let closed = ready(&dir, &data);
+            assert!(matches!(closed, Err(Unmade::Folder(_))), "{closed:?}");
+            assert_eq!(session(closed), (false, 1), "the others kept are read");
+            writable(true);
+        }
         assert_eq!(session(ready(&dir, &data)), (true, 0));
         assert!(bytes(&look()) == bytes(&healthy));
         std::fs::remove_dir_all(&app).unwrap();

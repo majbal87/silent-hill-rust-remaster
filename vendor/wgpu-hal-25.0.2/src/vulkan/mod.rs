@@ -680,6 +680,9 @@ pub struct Device {
     naga_options: naga::back::spv::Options<'static>,
     #[cfg(feature = "renderdoc")]
     render_doc: crate::auxil::renderdoc::RenderDoc,
+    /// (The Remaster, on Windows) The stages written in this run, by key (programs.rs).
+    #[cfg(windows)]
+    made: crate::programs::Made,
     counters: Arc<wgt::HalCounters>,
 }
 
@@ -995,6 +998,9 @@ pub enum ShaderModule {
     Intermediate {
         naga_shader: crate::NagaShader,
         runtime_checks: wgt::ShaderRuntimeChecks,
+        /// (The Remaster, on Windows) Its part of the stages' keys, the constants each entry point reaches (programs.rs).
+        #[cfg(windows)]
+        facts: crate::programs::Facts,
     },
 }
 

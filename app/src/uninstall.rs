@@ -31,6 +31,8 @@
 
 use std::path::{Path, PathBuf};
 
+use engine::window::COMPUTER;
+
 /// What the player chose to remove.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -51,8 +53,8 @@ const EVERYTHING: usize = 2;
 const SURE: [&str; 2] = ["Cancel", "Remove Everything"];
 const YES: usize = 1;
 
-/// The item in the app menu, for the app folder `app_dir`. Main thread, once the app has started.
-#[cfg(target_os = "macos")]
+/// The item in the app menu, for the app folder `app_dir`. Main thread, once the app has started. (Windows has no menu
+/// bar: where its items live is platform::menu `attach`'s.)
 pub fn add_to_menu(app_dir: PathBuf) {
     let title = format!("Uninstall {}…", crate::APP_NAME);
     if let Err(e) = platform::menu::add_app_item(&title, move || chosen(&app_dir)) {
@@ -66,10 +68,10 @@ fn question(app_dir: &Path, home: Option<&Path>) -> (String, String) {
     (
         format!("Uninstall {}?", crate::APP_NAME),
         format!(
-            "{keep} removes the app and the game it prepared from your disc, with everything else it keeps on this Mac. Your \
+            "{keep} removes the app and the game it prepared from your disc, with everything else it keeps on this {COMPUTER}. Your \
              saves and settings.txt, which holds the extras you unlocked, stay in this folder, where a new install finds \
              them:\n\n{folder}\n\n{all} deletes them too.\n\nYour disc image, and any saves you brought in from elsewhere, \
-             are not touched. Another user of this Mac who played chooses Uninstall in their own account first.",
+             are not touched. Another user of this {COMPUTER} who played chooses Uninstall in their own account first.",
             keep = BUTTONS[KEEP_SAVES],
             all = BUTTONS[EVERYTHING],
             folder = shown(app_dir, home),
@@ -89,10 +91,10 @@ fn sure() -> (String, String) {
     )
 }
 
-/// `path` as the player reads it: from the home folder `home` as `~`.
+/// `path` as the player reads it: on the Mac from the home folder `home` as `~`; Windows' players read it whole.
 fn shown(path: &Path, home: Option<&Path>) -> String {
     match home.and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        Some(rest) if cfg!(not(windows)) && !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
         _ => path.display().to_string(),
     }
 }
@@ -122,9 +124,25 @@ fn way_chosen(first: Result<usize, String>, again: impl FnOnce() -> Result<usize
     }
 }
 
-#[cfg(target_os = "macos")]
-fn chosen(app_dir: &Path) {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+/// This user's home folder.
+fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+/// The way chosen in the game on Windows, whose game runs on a thread of its own: done once it has ended (`after_the_game`).
+#[cfg(windows)]
+static AFTER_THE_GAME: std::sync::Mutex<Option<Way>> = std::sync::Mutex::new(None);
+
+/// The game's window is closed and the game has let go of its folder: what Uninstall was answered with in it, done.
+#[cfg(windows)]
+pub fn after_the_game(app_dir: &Path) {
+    if let Some(way) = AFTER_THE_GAME.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        remove_and_quit(app_dir, way)
+    }
+}
+
+pub(crate) fn chosen(app_dir: &Path) {
+    let home = home();
     let (headline, words) = question(app_dir, home.as_deref());
     let answer = platform::menu::ask(&headline, &words, &BUTTONS, Some(EVERYTHING));
     eprintln!("[uninstall] the question answered: {answer:?}");
@@ -135,6 +153,13 @@ fn chosen(app_dir: &Path) {
     let Some(way) = way_chosen(answer, again) else { return };
     if crate::first_open::uninstall_after_preparing(way) {
         eprintln!("[uninstall] the first open is preparing: removed once the step under way has ended ({way:?})");
+        return;
+    }
+    #[cfg(windows)]
+    if crate::first_open::in_game() {
+        eprintln!("[uninstall] the game ends first ({way:?})");
+        *AFTER_THE_GAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(way);
+        platform::menu::quit();
         return;
     }
     remove_and_quit(app_dir, way)
@@ -156,19 +181,54 @@ pub fn remove_and_quit(app_dir: &Path, way: Way) -> ! {
         .map(|(p, e)| format!("{}: {}", p.display(), plain(&e)))
         .collect();
     if !left.is_empty() {
-        let words = format!("Everything else is removed. These could not be:\n\n{}", left.join("\n"));
-        let _ = platform::menu::ask(&format!("{} is almost uninstalled", crate::APP_NAME), &words, &["Quit"], None);
+        almost(&left);
     }
     eprintln!("[uninstall] done: the app quits");
     std::process::exit(0);
 }
 
+/// The same on Windows: the app folder here, then the app's own files once this program has ended (uninstall_program.rs).
+#[cfg(windows)]
+pub fn remove_and_quit(app_dir: &Path, way: Way) -> ! {
+    if !crate::grounding::stop_beside(std::time::Duration::from_secs(30)) {
+        eprintln!("[uninstall] the grounding's step beside the game still runs after 30 s: removed anyway");
+    }
+    let mut left: Vec<String> =
+        remove_all(app_dir, way, None, None, home().as_deref()).into_iter().map(|(p, e)| format!("{}: {}", p.display(), plain(&e))).collect();
+    if let Err((folder, why)) = crate::uninstall_program::leave() {
+        eprintln!("[uninstall] the app's own files stay: {}: {why}", folder.display());
+        left.push(format!("{}: {why}", folder.display()));
+    }
+    if !left.is_empty() {
+        almost(&left);
+    }
+    eprintln!("[uninstall] done: the app quits");
+    std::process::exit(0);
+}
+
+/// The player told what could not be removed (`left`, a line each).
+pub(crate) fn almost(left: &[String]) {
+    let words = format!("Everything else is removed. These could not be:\n\n{}", left.join("\n"));
+    let _ = platform::menu::ask(&format!("{} is almost uninstalled", crate::APP_NAME), &words, &["Quit"], None);
+}
+
 /// Why a place could not be removed, in the player's words: an app opened straight from the downloaded disk image sits
 /// on that image, which nothing can change.
-fn plain(e: &std::io::Error) -> String {
+#[cfg(not(windows))]
+pub(crate) fn plain(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::ReadOnlyFilesystem => "it is on a disk image or a disk that cannot be changed (eject the disk image, then move its downloaded file to the Trash)".into(),
         std::io::ErrorKind::PermissionDenied => "this Mac's user may not remove it (drag it to the Trash and give your password)".into(),
+        _ => e.to_string(),
+    }
+}
+
+/// The same in Windows' words.
+#[cfg(windows)]
+pub(crate) fn plain(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "Windows did not let it be removed (delete it yourself in File Explorer)".into(),
+        std::io::ErrorKind::ReadOnlyFilesystem => "it is on a disk that cannot be changed".into(),
         _ => e.to_string(),
     }
 }
@@ -220,7 +280,8 @@ fn all_but_kept(app_dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut list = Vec::new();
     for e in entries {
         let e = e?;
-        if !KEPT.iter().any(|k| e.file_name() == *k) {
+        // (Neither system tells capitals apart in a name: a folder put back as Saves is the saves.)
+        if !KEPT.iter().any(|k| e.file_name().eq_ignore_ascii_case(k)) {
             list.push(e.path());
         }
     }
@@ -258,8 +319,59 @@ pub fn leftovers(bundle: Option<(&Path, &str)>, cache: Option<&Path>, home: Opti
 
 /// Why `p` is never removed: the root, a folder holding the home folder `home`, a top folder. None: it may be.
 fn refused(p: &Path, home: Option<&Path>) -> Option<std::io::Error> {
-    (p.components().count() < 3 || home.is_some_and(|h| h.starts_with(p)))
+    (top_folder(p) || home.is_some_and(|h| h.starts_with(p)) || holds_others(p, home))
         .then(|| std::io::Error::other("not removed: it holds the home folder or is a top folder"))
+}
+
+#[cfg(not(windows))]
+fn top_folder(p: &Path) -> bool {
+    p.components().count() < 3
+}
+
+#[cfg(not(windows))]
+fn holds_others(_p: &Path, _home: Option<&Path>) -> bool {
+    false
+}
+
+/// (`C:\` and `C:\Program Files` alike: a drive and one name at the most.)
+#[cfg(windows)]
+fn top_folder(p: &Path) -> bool {
+    names(p).len() < 3
+}
+
+/// Whether `p` holds a folder that is not the app's, or is in Windows' own: the home folder and the player's folders in
+/// it, every program's settings, the temporary files, the programs, Windows. Each path both as given and as it really is
+/// (a short name, a link), by its names, whose capitals Windows does not tell apart.
+#[cfg(windows)]
+fn holds_others(p: &Path, home: Option<&Path>) -> bool {
+    let env = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let homes: Vec<PathBuf> = home.map(Path::to_path_buf).into_iter().chain(env("USERPROFILE")).collect();
+    let mut others = homes.clone();
+    for h in &homes {
+        others.extend(["AppData/Roaming", "AppData/Local", "AppData/LocalLow", "Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Saved Games"].map(|f| h.join(f)));
+    }
+    others.extend(["APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "ProgramData", "PUBLIC", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "OneDrive", "SystemRoot"].into_iter().filter_map(env));
+    let both = |p: &Path| [names(p), std::fs::canonicalize(p).map_or_else(|_| names(p), |real| names(&real))];
+    let windows: Vec<_> = env("SystemRoot").iter().flat_map(|w| both(w)).collect();
+    let own = both(p);
+    own.iter().any(|own| own.len() < 3 || windows.iter().any(|w| own.starts_with(w)) || others.iter().flat_map(|o| both(o)).any(|o| o.starts_with(own)))
+}
+
+/// A path's drive (or the other computer and its folder) and names, small letters all, `.` and `..` worked out.
+#[cfg(windows)]
+fn names(p: &Path) -> Vec<String> {
+    use std::path::{Component, Prefix};
+    let whole = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let name = |c: Component| match c {
+        Component::Prefix(p) => Some(match p.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => char::from(d).to_string(),
+            Prefix::UNC(pc, folder) | Prefix::VerbatimUNC(pc, folder) => format!("{}/{}", pc.to_string_lossy(), folder.to_string_lossy()),
+            _ => p.as_os_str().to_string_lossy().into_owned(),
+        }),
+        Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+        _ => None,
+    };
+    whole.components().filter_map(name).map(|n| n.to_lowercase()).collect()
 }
 
 /// `p` gone, a folder with all inside it (done again a few times while something still writes in it: the first open's
@@ -292,11 +404,21 @@ pub(crate) fn remove(p: &Path, home: Option<&Path>) -> std::io::Result<bool> {
 }
 
 /// Whether this user may change the folder `folder` (add to it, take out of it); the system's reason when not.
+#[cfg(unix)]
 fn writable(folder: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
     // SAFETY: access reads the NUL-ended path given and nothing else.
     if unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
+/// (Windows tells no such thing without trying: a file of nothing made there and gone as it is let go.)
+#[cfg(windows)]
+pub(crate) fn writable(folder: &Path) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    let name = folder.join(format!("writable-{}", std::process::id()));
+    std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(DELETE_ON_CLOSE).open(name).map(drop)
 }
 
 #[cfg(test)]
@@ -369,6 +491,50 @@ mod tests {
             assert_eq!(left[0].0, home);
         }
         assert!(home.join("Library").exists() && home.join("notes.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Windows' folders that hold others' files are never removed, however they are written; the app's own among them is.
+    #[cfg(windows)]
+    #[test]
+    fn never_a_folder_of_windows_or_the_players() {
+        let dir = temp("guards");
+        let home = dir.join("Home");
+        std::fs::create_dir_all(home.join("AppData/Local/Game")).unwrap();
+        let no = |p: &Path| assert!(refused(p, Some(&home)).is_some(), "{}", p.display());
+        for p in ["C:\\", "c:", "C:\\Program Files", "C:/Program Files (x86)", "C:\\Users", "\\\\?\\C:\\Users", "C:\\Windows\\System32", "C:\\WINDOWS\\Temp\\x", "\\\\pc\\share", "\\\\pc\\share\\one", "C:\\Games", "C:\\Games\\..\\Users"] {
+            no(Path::new(p));
+        }
+        for p in [home.clone(), dir.clone(), home.join("AppData"), home.join("APPDATA\\local"), home.join("appdata/Local/Game/.."), home.join("Documents"), PathBuf::from(home.display().to_string().to_uppercase())] {
+            no(&p);
+        }
+        no(&PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()));
+        no(&std::env::temp_dir());
+        // A link to a folder of the player's is known for what it is.
+        let link = dir.join("link");
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&home).stdout(std::process::Stdio::null()).status().unwrap();
+        assert!(made.success());
+        no(&link);
+        no(&link.join("AppData/Local"));
+        std::fs::remove_dir(&link).unwrap();
+        for p in [home.join("AppData/Local/Game"), home.join("Documents/Game"), PathBuf::from("D:\\Games\\Silent Hill")] {
+            assert!(refused(&p, Some(&home)).is_none(), "{}", p.display());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A link inside the app folder goes, never what it leads to.
+    #[cfg(windows)]
+    #[test]
+    fn a_link_goes_alone() {
+        let dir = temp("junction");
+        let (app, theirs) = (dir.join("home").join("app"), dir.join("theirs"));
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join("photo.jpg"), b"theirs").unwrap();
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(app.join("data")).arg(&theirs).stdout(std::process::Stdio::null()).status().unwrap().success());
+        assert!(remove(&app, None).unwrap());
+        assert!(!app.exists() && theirs.join("photo.jpg").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -530,7 +696,8 @@ mod tests {
         let (headline, words) = question(&app_dir, Some(home));
         assert!(headline.starts_with("Uninstall "));
         assert!(words.contains(BUTTONS[KEEP_SAVES]) && words.contains(BUTTONS[EVERYTHING]), "{words}");
-        assert!(words.contains(&format!("~/Library/Application Support/{}", crate::APP_NAME)), "{words}");
+        let folder = if cfg!(windows) { app_dir.display().to_string() } else { format!("~/Library/Application Support/{}", crate::APP_NAME) };
+        assert!(words.contains(&folder), "{words}");
         assert!(words.contains("settings.txt") && words.contains("extras"), "{words}");
         assert!(words.contains("Another user"), "{words}");
         let (_, words) = question(Path::new("/Volumes/x/Game"), Some(home));
@@ -547,6 +714,7 @@ mod tests {
 
     /// An app whose folder this user may not remove (its parent not writable for them) is left whole, never emptied
     /// into a shell that does not open (S77).
+    #[cfg(unix)]
     #[test]
     fn an_app_that_cannot_go_is_left_whole() {
         use std::os::unix::fs::PermissionsExt;

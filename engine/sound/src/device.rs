@@ -16,6 +16,10 @@
 //! there is none at the start, the steps are played unheard as they come, so nothing waits on the caller's side and the
 //! sound goes on from where the game is.
 //!
+//! On Windows nothing moves the stream by itself, so the keeper does (`Keeper::moves`): at each look it asks whether the
+//! PC's output is another now, and opens the sound there, the old output playing until the new one does. The sound goes on
+//! where it would be had it never changed (`Player::takes_over`).
+//!
 //! Nothing here opens a device in a test: opening the device makes sound. The keeper and what plays the steps
 //! (`Player`) are checked without one.
 
@@ -26,15 +30,22 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(not(windows))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use engine::controller_sound::Feed;
 use engine::mixer::{Samples, StepCommands, Streams};
+use engine::window::COMPUTER;
 
 use crate::hold::{self, Block, Hold};
 use crate::rate_match::{self, RateMatch};
 use crate::render::{Renderer, Trash};
 use crate::ring::{Reader, Writer, ring};
 use crate::steps::{Prepare, Step, Timeline};
+// (Windows' way out is our own, under the sound library's names.)
+#[cfg(windows)]
+use crate::win as cpal;
+#[cfg(windows)]
+use crate::win::output;
 
 /// Steps the ring holds: about 17 seconds of game frames, our choice; a full ring keeps the rest on the caller's
 /// side until there is room (with the keeper playing them unheard while no device plays, it never fills; as many again
@@ -187,9 +198,73 @@ struct Player {
     mix: f32,
     switch: f32,
     original_out: Vec<f32>,
+    /// When the last block was asked for and the sound's next sample after it (none while it stands still), and how far
+    /// a stream that takes over from another is (`takes_over`).
+    #[cfg(windows)]
+    stood: Option<(Instant, u64)>,
+    #[cfg(windows)]
+    over: Over,
+    /// The streams opened so far, and the one that has the sound (none: none plays). Another gets silence.
+    #[cfg(windows)]
+    opened: u32,
+    #[cfg(windows)]
+    has_it: Option<u32>,
+}
+
+/// A stream taking over from another.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Over {
+    No,
+    /// Its first block, then those after.
+    First,
+    Then,
 }
 
 impl Player {
+    /// A block of `frames` asked for at `now` by a stream that took over from another: played unheard up to where the
+    /// sound would stand had the first one gone on, so nothing of the game is late or early for the change, however many
+    /// there are. True: this block is silence. (The first always is: only from the second on do the blocks come as the
+    /// output plays them; and so is one after a long way made up, which itself took time.)
+    #[cfg(windows)]
+    fn takes_over(&mut self, now: Instant, frames: usize) -> bool {
+        let (Over::First | Over::Then) = self.over else { return false };
+        let Some((then, at)) = self.stood else {
+            // It stood still with the game: it goes on from there.
+            self.over = Over::No;
+            return false;
+        };
+        self.take_steps();
+        self.live.unheard();
+        let to = (at + (now.saturating_duration_since(then).as_secs_f64() * f64::from(self.rate)).round() as u64).saturating_sub(frames as u64);
+        let behind = to.saturating_sub(self.renderer.now());
+        while self.renderer.now() < to {
+            let n = ((to - self.renderer.now()) as usize).min(self.stereo.len() / 2);
+            self.renderer.render(&mut self.stereo[..2 * n], None);
+            for t in self.renderer.take_trash() {
+                if self.trash_out.push(t).is_err() {
+                    self.counters.freed_there.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+        let silent = self.over == Over::First || behind > frames as u64;
+        self.over = if silent { Over::Then } else { Over::No };
+        silent
+    }
+
+    /// One block of a stream on Windows, asked for at `now`.
+    #[cfg(windows)]
+    fn block_at(&mut self, now: Instant, data: &mut [f32], channels: u16) {
+        if self.takes_over(now, data.len() / usize::from(channels.max(1))) {
+            data.fill(0.0);
+            return;
+        }
+        let from = self.renderer.now();
+        self.block(data, channels);
+        let to = self.renderer.now();
+        self.stood = (to != from).then_some((now, to));
+    }
+
     /// One block the device asks for (the device's thread): `data`, `channels` samples to a frame.
     fn block(&mut self, data: &mut [f32], channels: u16) {
         let steps = self.take_steps();
@@ -397,6 +472,42 @@ impl<S> Keeper<S> {
         said
     }
 
+    /// The PC's output is another now, or the stream's own ended (`why`): the sound goes over to a stream opened on the
+    /// PC's output now. While none opens, the old one plays on and it is asked for again as when none plays; with the old
+    /// one ended, the usual look goes on from here.
+    #[cfg(windows)]
+    fn moves(&mut self, now: Instant, why: &str, open: &mut impl FnMut(&Arc<Mutex<Player>>) -> Result<S, String>) {
+        let plays = lock(&self.player).has_it.is_some();
+        if plays && self.said.is_some() && self.asked.is_some_and(|t| now - t < AGAIN) {
+            return;
+        }
+        if !plays {
+            self.stream = None;
+            let mut p = lock(&self.player);
+            self.ahead = p.ahead();
+            p.over = Over::First;
+        }
+        match open(&self.player) {
+            Ok(stream) => {
+                eprintln!("[sound] {why}: the sound went over");
+                self.stream = Some(stream);
+                self.still = (now, self.sent);
+                self.said = None;
+            }
+            Err(_) if !plays => {
+                lock(&self.player).over = Over::No;
+                self.asked = None;
+            }
+            Err(e) => {
+                if self.said.as_ref() != Some(&e) {
+                    eprintln!("[sound] {why}, but it does not open ({e}): the sound stays where it is");
+                }
+                self.said = Some(e);
+                self.asked = Some(now);
+            }
+        }
+    }
+
     /// One look at `now`; `open` opens the Mac's output for the player.
     fn look(&mut self, now: Instant, open: &mut impl FnMut(&Arc<Mutex<Player>>) -> Result<S, String>) {
         let blocks = self.counters.blocks.load(Ordering::Relaxed);
@@ -408,7 +519,7 @@ impl<S> Keeper<S> {
                 // Playing; or the game stands still too (asleep, away): nothing to judge.
                 self.still = (now, sent);
             } else if now - self.still.0 >= STOPPED && sent - self.still.1 >= STOPPED_STEPS {
-                eprintln!("[sound] the sound device stopped playing ({:.1} s while the game ran): opening the Mac's output again", (now - self.still.0).as_secs_f64());
+                eprintln!("[sound] the sound device stopped playing ({:.1} s while the game ran): opening the {COMPUTER}'s output again", (now - self.still.0).as_secs_f64());
                 self.stream = None;
                 self.ahead = lock(&self.player).ahead();
                 self.asked = None;
@@ -423,11 +534,11 @@ impl<S> Keeper<S> {
                         self.stream = Some(stream);
                         self.still = (now, sent);
                         self.said = None;
-                        eprintln!("[sound] playing on the Mac's output");
+                        eprintln!("[sound] playing on the {COMPUTER}'s output");
                     }
                     Err(e) => {
                         if self.said.as_ref() != Some(&e) {
-                            eprintln!("[sound] no sound ({e}): the sound plays on unheard until the Mac has an output");
+                            eprintln!("[sound] no sound ({e}): the sound plays on unheard until the {COMPUTER} has an output");
                             self.said = Some(e);
                         }
                     }
@@ -439,6 +550,7 @@ impl<S> Keeper<S> {
 
 /// The Mac's default output and its settings: at its own nominal rate, or at `rate` (the sound already made at it;
 /// the Mac converts to the output's own).
+#[cfg(not(windows))]
 fn output(rate: Option<u32>) -> Result<(cpal::Device, cpal::StreamConfig), String> {
     let host = cpal::default_host();
     let device = host.default_output_device().ok_or("no sound output device")?;
@@ -454,6 +566,7 @@ fn output(rate: Option<u32>) -> Result<(cpal::Device, cpal::StreamConfig), Strin
 }
 
 /// `player` played on `device` from now on.
+#[cfg(not(windows))]
 fn start(device: &cpal::Device, config: &cpal::StreamConfig, player: &Arc<Mutex<Player>>) -> Result<cpal::Stream, String> {
     let channels = config.channels;
     let p = player.clone();
@@ -471,6 +584,54 @@ fn start(device: &cpal::Device, config: &cpal::StreamConfig, player: &Arc<Mutex<
     };
     let stream = device.build_output_stream(config, on_block, on_error, None).map_err(|e| format!("the sound device: {e}"))?;
     stream.play().map_err(|e| format!("starting the sound device: {e}"))?;
+    Ok(stream)
+}
+
+/// A stream's hold of the sound, let go when its thread ends.
+#[cfg(windows)]
+struct Has {
+    player: Arc<Mutex<Player>>,
+    number: u32,
+}
+
+#[cfg(windows)]
+impl Drop for Has {
+    fn drop(&mut self) {
+        let mut p = lock(&self.player);
+        if p.has_it == Some(self.number) {
+            p.has_it = None;
+        }
+    }
+}
+
+/// `player` played on `device` from now on; while another stream has the sound, it keeps it until this one plays.
+#[cfg(windows)]
+fn start(device: &cpal::Device, config: &cpal::StreamConfig, player: &Arc<Mutex<Player>>) -> Result<cpal::Stream, String> {
+    let channels = config.channels;
+    let (number, counters) = {
+        let mut p = lock(player);
+        p.opened += 1;
+        let number = p.opened;
+        p.has_it.get_or_insert(number);
+        (number, p.counters.clone())
+    };
+    let has = Has { player: player.clone(), number };
+    let on_block = move |data: &mut [f32], plays: cpal::StreamInstant| match has.player.try_lock() {
+        Ok(mut p) if p.has_it == Some(has.number) => {
+            p.block_at(Instant::now(), data, channels);
+            p.clock(plays);
+        }
+        // Another has the sound, or it is being handed over: silence.
+        _ => data.fill(0.0),
+    };
+    let stream = cpal::Stream::open(device, config, on_block, move || {
+        counters.errors.fetch_add(1, Ordering::Relaxed);
+    })?;
+    let mut p = lock(player);
+    if p.has_it != Some(number) {
+        p.has_it = Some(number);
+        p.over = Over::First;
+    }
     Ok(stream)
 }
 
@@ -501,6 +662,14 @@ fn parts(rate: u32, channels: u16, frame: Duration, reserve: Duration, controlle
         mix: 0.0,
         switch: (1.0 / (SWITCH.as_secs_f64() * f64::from(rate))) as f32,
         original_out: vec![0.0f32; 2 * 4096],
+        #[cfg(windows)]
+        stood: None,
+        #[cfg(windows)]
+        over: Over::No,
+        #[cfg(windows)]
+        opened: 0,
+        #[cfg(windows)]
+        has_it: None,
     };
     let device = Device {
         rate,
@@ -536,11 +705,13 @@ impl Device {
             .name("sound keeper".into())
             .spawn(move || {
                 // The stream lives on this thread, from its start to its end.
+                #[cfg(windows)]
+                let _com = cpal::Com::own();
                 let mut keeper = Keeper::new(player, counters, Instant::now());
                 match first.and_then(|(d, c)| start(&d, &c, &keeper.player)) {
                     Ok(stream) => keeper.stream = Some(stream),
                     Err(e) => {
-                        eprintln!("[sound] no sound ({e}): the sound plays on unheard until the Mac has an output");
+                        eprintln!("[sound] no sound ({e}): the sound plays on unheard until the {COMPUTER} has an output");
                         keeper.said = Some(e);
                         keeper.asked = Some(Instant::now());
                     }
@@ -551,6 +722,10 @@ impl Device {
                 // and as the device closes (`Keeper::report`).
                 while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(LOOK) {
                     let now = Instant::now();
+                    #[cfg(windows)]
+                    if let Some(why) = keeper.stream.as_ref().and_then(cpal::Stream::moved) {
+                        keeper.moves(now, &why, &mut open);
+                    }
                     keeper.look(now, &mut open);
                     for line in keeper.report(now) {
                         eprintln!("{line}");
@@ -1003,6 +1178,136 @@ mod tests {
             assert_eq!(loudest(2.55, 3.5), 0.0, "Original heard as the game slid away");
             assert!(loudest(4.0, 5.0) > 0.1, "Original with the game again");
         });
+    }
+
+    /// The PC's output changed 40 times in a run (the keeper's `moves`), each new one open after its own time (4 ms to
+    /// 1.2 s) and asking for its blocks on its own beat: from its second or third block on, the sound stands where one
+    /// output played all along has it, to the sample, however many changes; no command of the game's is late. (By the
+    /// rule for a device that died, `look`'s, the place moves with each change.)
+    #[cfg(windows)]
+    #[test]
+    fn the_sound_goes_over_to_another_output_and_stays_in_step() {
+        within(300, || {
+            let run = |takes_over: bool| {
+                let mixer = Mixer::new(GAME_FRAME);
+                let (mut device, player) = parts(RATE, 2, GAME_FRAME, Duration::from_millis(50), Arc::new(Feed::default()), Arc::new(AtomicBool::new(false)));
+                let base = Instant::now();
+                let at = |t: f64| base + Duration::from_secs_f64(t);
+                let mut keeper = Keeper::<u32>::new(player.clone(), device.counters.clone(), base);
+                keeper.stream = Some(0);
+                let (frame, block, second) = (GAME_FRAME.as_secs_f64(), BLOCK as f64 / f64::from(RATE), f64::from(RATE));
+                let mut steps = 0u64;
+                let mut to_step = |t: f64| {
+                    while steps as f64 * frame <= t {
+                        device.send(mixer.end_step(), mixer.samples(), mixer.streams(), None);
+                        steps += 1;
+                    }
+                };
+                // A stream's blocks: the first fills Windows' room (1,056 frames), the rest a period each.
+                let (mut t, mut most, mut silent) = (0.0f64, 0i64, 0usize);
+                for change in 0..=40u32 {
+                    for n in 0..100 {
+                        let frames = if n == 0 { 1056 } else { BLOCK };
+                        to_step(t);
+                        let mut data = vec![1.0f32; 2 * frames];
+                        let mut p = lock(&player);
+                        let heard = p.over == Over::No;
+                        p.block_at(at(t), &mut data, 2);
+                        if !heard && p.over != Over::No {
+                            silent += 1;
+                            assert!(data.iter().all(|s| *s == 0.0));
+                        } else {
+                            // Where one output has it: 1,056 frames at 0 s, then a period each period.
+                            let from = p.renderer.now() as i64 - (1056.0 + t * second).round() as i64;
+                            most = most.max(from.abs());
+                        }
+                        drop(p);
+                        // (A new output's own beat: its second block comes 1 to 10 ms after its first.)
+                        t += if n == 0 && change > 0 { f64::from(change * 7 % 10 + 1) / 1000.0 } else { block };
+                    }
+                    let look = t - block + 0.003;
+                    let opens = if change % 9 == 8 { 1.2 } else { f64::from(change * 13 % 60 + 4) / 1000.0 };
+                    if takes_over {
+                        keeper.moves(at(look), "a check", &mut |_| Ok(change + 1));
+                    } else {
+                        keeper.stream = None;
+                        keeper.ahead = lock(&player).ahead();
+                        keeper.asked = None;
+                        keeper.look(at(look), &mut |_| Ok(change + 1));
+                    }
+                    assert_eq!(keeper.stream, Some(change + 1));
+                    t = look + opens;
+                }
+                let counts = lock(&player).renderer.counts();
+                (most, silent, counts)
+            };
+            let (most, silent, counts) = run(true);
+            println!("40 changes: at most {most} samples from its place, {silent} blocks of silence, {counts:?}");
+            assert!(most <= 1, "{most} samples from its place");
+            assert!((40..=120).contains(&silent), "{silent}");
+            assert_eq!((counts.late, counts.starved), (0, 0));
+            let (before, _, counts) = run(false);
+            println!("by the rule for a device that died: at most {before} samples from its place, {counts:?}");
+            assert!(before > 1);
+        });
+    }
+
+    /// The same on the PC's own outputs, every block silence: the sound begun on an output that is not the PC's default
+    /// goes over to the default at the first look, ten times; how long that takes and where the sound stands after.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens this PC's outputs (silence): cargo test --release -p engine-sound --lib -- --ignored over_on_this_pc --nocapture"]
+    fn the_sound_goes_over_on_this_pc() {
+        let _com = cpal::Com::own();
+        let Some((other, config)) = cpal::not_the_default(RATE) else { return println!("one output here: nothing to go over from") };
+        let (device, player) = parts(RATE, 2, GAME_FRAME, Duration::ZERO, Arc::new(Feed::default()), Arc::new(AtomicBool::new(false)));
+        lock(&player).silent = true;
+        let mut keeper = Keeper::<cpal::Stream>::new(player.clone(), device.counters.clone(), Instant::now());
+        for _ in 0..10 {
+            keeper.stream = Some(start(&other, &config, &player).expect("it opens"));
+            std::thread::sleep(Duration::from_millis(500));
+            let looked = Instant::now();
+            let why = keeper.stream.as_ref().and_then(cpal::Stream::moved).expect("the default is another");
+            let (then, stood) = lock(&player).stood.expect("it plays");
+            keeper.moves(looked, &why, &mut |p| output(Some(RATE)).and_then(|(d, c)| start(&d, &c, p)));
+            while lock(&player).over != Over::No {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let took = looked.elapsed();
+            std::thread::sleep(Duration::from_millis(300));
+            let (now, stands) = lock(&player).stood.expect("it plays");
+            let off = (stands - stood) as f64 / f64::from(RATE) - (now - then).as_secs_f64();
+            assert_eq!(keeper.stream.as_ref().and_then(cpal::Stream::moved), None);
+            let look = Instant::now();
+            assert_eq!(keeper.stream.as_ref().and_then(cpal::Stream::moved), None);
+            println!("sound again {:.0} ms after the look; {:+.1} ms from its place; a look with nothing changed {:.4} ms", took.as_secs_f64() * 1e3, off * 1e3, look.elapsed().as_secs_f64() * 1e3);
+        }
+    }
+
+    /// The new output does not open: the sound plays on unheard and the usual look tries again.
+    #[cfg(windows)]
+    #[test]
+    fn an_output_that_does_not_open_is_asked_for_again() {
+        let (device, player) = parts(RATE, 2, GAME_FRAME, Duration::ZERO, Arc::new(Feed::default()), Arc::new(AtomicBool::new(false)));
+        let base = Instant::now();
+        let mut keeper = Keeper::<u32>::new(player.clone(), device.counters.clone(), base);
+        keeper.stream = Some(0);
+        keeper.moves(base, "a check", &mut |_| Err("shut".into()));
+        assert_eq!((keeper.stream, lock(&player).over), (None, Over::No));
+        keeper.look(base, &mut |_| Err("shut".into()));
+        assert_eq!(keeper.stream, None);
+        keeper.look(base + AGAIN, &mut |_| Ok(1));
+        assert_eq!(keeper.stream, Some(1));
+        // One plays: it keeps the sound, the new output asked for a second later.
+        lock(&player).has_it = Some(1);
+        let mut asked = 0;
+        for (after, times) in [(0, 1), (250, 1), (1000, 2)] {
+            keeper.moves(base + 2 * AGAIN + Duration::from_millis(after), "a check", &mut |_| {
+                asked += 1;
+                Err("shut".into())
+            });
+            assert_eq!((keeper.stream, asked), (Some(1), times));
+        }
     }
 
     /// The usual run is untouched: the device's blocks are the renderer's sound, sample for sample, as the offline

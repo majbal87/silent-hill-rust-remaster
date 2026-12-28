@@ -101,6 +101,13 @@ const PROFILES: [&[u8]; 3] = [b"OFF", b"DARK_ROOM", b"LIT_ROOM"];
 const DARK_GREY: i32 = 1;
 /// The arrows' inner edges at least this far out (the game's moved 28 to the right, so "BLACK LEVEL" fits).
 const ARROW_IN: (i32, i32) = (204, 244);
+/// An arrow's point this far out of its inner edge, its frame with it (`arrows`).
+const ARROW_OUT: i32 = 9;
+/// Show the game's band: a value's right arrow stays this far left of "n/N".
+const COUNT_GAP: i32 = 3;
+/// A wide value's arrows this far from it; where it has to make room for "n/N" the closer (AUTO ADJUST's PRESS fits so
+/// between the row's name and the count).
+const ARROW_NEAR: (i32, i32) = (5, 3);
 /// LIT PLACES' help, two lines centred on the screen at these tops, over a black rectangle hiding the instruction (x, y,
 /// width, height).
 const LIT_HELP: [&[u8]; 2] = [b"Black_level_in_lit_places,_such_as", b"the_cafe_and_the_town_by_day"];
@@ -517,7 +524,7 @@ pub(super) fn draw(w: &mut World, services: &mut Services<'_>, links: &mut Links
     // (Black Level Off: LEVEL and BLACK LEVEL, the rows Up and Down step through.)
     let shown = if b.on { tops.len() } else { count(w) };
     for (row, &y) in tops.iter().enumerate().take(shown) {
-        draw_row(w, services, links, row, y, row == chosen);
+        draw_row(w, services, links, row, y, row == chosen, None);
     }
     draw_pictures(w, services);
     // The hint line: Show the game (from play), Default.
@@ -576,8 +583,9 @@ fn draw_pictures(w: &World, services: &mut Services<'_>) {
 }
 
 /// Row `row`'s name and value (HDR PEAK and AUTO ADJUST dimmed while HDR is Off) with its top at `y`, the arrows when it is the chosen
-/// one (`arrows_on`).
-fn draw_row(w: &mut World, services: &mut Services<'_>, links: &mut Links, row: usize, y: i32, arrows_on: bool) {
+/// one (`arrows_on`). With something right of it that starts at `end`, a value whose right arrow would reach it stands as
+/// far left as keeps it clear.
+fn draw_row(w: &mut World, services: &mut Services<'_>, links: &mut Links, row: usize, y: i32, arrows_on: bool, end: Option<i32>) {
     let (held, _, _, _) = super::pad(w);
     let b = w.black_level;
     let on_off = |on: bool| if on { b"ON".to_vec() } else { b"OFF".to_vec() };
@@ -600,6 +608,11 @@ fn draw_row(w: &mut World, services: &mut Services<'_>, links: &mut Links, row: 
     let sign = if per_cent { PER_CENT_GAP + per_cent_width(w) } else { 0 };
     let right = if row == ADJUST_ROW && !adjusted { ADJUST_VALUE_RIGHT } else { 0 };
     let x = VALUE_X + right - (width(w, &value) + sign) / 2;
+    let wide = width(w, &value) + sign;
+    let (x, near) = match end {
+        Some(end) if x + wide + ARROW_NEAR.0 + ARROW_OUT > end => (end - ARROW_OUT - ARROW_NEAR.1 - wide, ARROW_NEAR.1),
+        _ => (x, ARROW_NEAR.0),
+    };
     let indent = if row == LIT_ROW { LIT_INDENT } else { 0 };
     let dimmed = (row == PEAK_ROW || row == ADJUST_ROW) && h.profile == engine::hdr::Profile::Off;
     write_in(w, services, LABEL_X + indent, y, if adjusted { ADJUSTED } else { LABELS[row] }, if dimmed { DARK_GREY } else { WHITE });
@@ -608,7 +621,7 @@ fn draw_row(w: &mut World, services: &mut Services<'_>, links: &mut Links, row: 
         draw_per_cent(w, services, x + width(w, &value) + PER_CENT_GAP, y, if dimmed { DARK_GREY } else { WHITE });
     }
     if arrows_on {
-        let inner = (ARROW_IN.0.min(x - 5), ARROW_IN.1.max(x + width(w, &value) + sign + 5));
+        let inner = (ARROW_IN.0.min(x - near), ARROW_IN.1.max(x + wide + near));
         arrows(w, links, held, inner, y);
     }
 }
@@ -644,7 +657,8 @@ fn draw_per_cent(w: &mut World, services: &mut Services<'_>, x: i32, y: i32, col
 pub(super) fn draw_band_row(w: &mut World, services: &mut Services<'_>, links: &mut Links, y: i32) -> (usize, usize) {
     let rows = count(w);
     let chosen = w.options_screen.black_level_rows.chosen.min(rows - 1);
-    draw_row(w, services, links, chosen, y, true);
+    let end = super::show_game::count_left(w, chosen, rows) - COUNT_GAP;
+    draw_row(w, services, links, chosen, y, true, Some(end));
     draw_default(w, services, links);
     (chosen, rows)
 }

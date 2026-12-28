@@ -10,6 +10,19 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
+// Each system's ways to the card, in its order.
+#[cfg(target_os = "macos")]
+#[path = "device/mac.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "device/windows.rs"]
+mod system;
+#[cfg(not(any(target_os = "macos", windows)))]
+compile_error!("no way to the graphics card for this system (engine/gpu/src/device)");
+
+#[cfg(windows)]
+pub use system::{ForWindow, compiler, for_window};
+
 /// The bytes a pixel of the scene's pictures takes with HDR's planes, rounded up as the card lays them.
 const HDR_BYTES: u32 = 40;
 
@@ -60,22 +73,16 @@ impl std::error::Error for GpuError {}
 impl Gpu {
     /// The system's graphics card, opened with no window: for drawing offscreen.
     pub fn headless() -> Result<Gpu, GpuError> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
-            ..Default::default()
-        });
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-        }))
-        .ok_or_else(|| GpuError::NoAdapter("the card did not answer in time".into()))?
-        .map_err(|e| GpuError::NoAdapter(e.to_string()))?;
-        Gpu::open(&adapter)
+        system::headless()
     }
 
     /// The card behind `adapter`, opened with the features the renderer uses when the card has them.
     pub fn open(adapter: &wgpu::Adapter) -> Result<Gpu, GpuError> {
+        Gpu::open_taking(adapter, wgpu::MemoryHints::Performance)
+    }
+
+    /// `open`, the card's memory taken in blocks as `memory` says (Windows' ways; the Mac's takes none in blocks).
+    fn open_taking(adapter: &wgpu::Adapter, memory: wgpu::MemoryHints) -> Result<Gpu, GpuError> {
         let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let depth_stencil = adapter.features().contains(wgpu::Features::DEPTH32FLOAT_STENCIL8);
         let unclipped_depth = adapter.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL);
@@ -96,7 +103,7 @@ impl Gpu {
                 max_color_attachment_bytes_per_sample: adapter.limits().max_color_attachment_bytes_per_sample,
                 ..wgpu::Limits::default().using_resolution(adapter.limits())
             },
-            memory_hints: wgpu::MemoryHints::Performance,
+            memory_hints: memory,
             trace: wgpu::Trace::Off,
         }))
         .ok_or_else(|| GpuError::NoDevice("the card did not answer in time".into()))?

@@ -1,0 +1,5 @@
+Mathematics of Sun's, of 1993, that two of the game's libraries carry on: Rust's libm, and SDL 3 (which reads the gamepads).
+licence: Sun's own notice (NOTICE.txt)
+from: the top of the files themselves. The first: libm 0.2.16's src/math/expf.rs, expm1f.rs and log1pf.rs, SDL 3.4.22's src/libm
+  (in the package sdl3-src 3.4.22). The second: libm 0.2.16's src/math/rem_pio2_large.rs. The libraries' own licences:
+  libraries.txt, under libm and sdl3-src.

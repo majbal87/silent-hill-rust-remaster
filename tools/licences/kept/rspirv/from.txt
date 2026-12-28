@@ -1,0 +1,4 @@
+library: spirv
+licence: Apache-2.0
+from: https://github.com/gfx-rs/rspirv, the repository's own LICENSE as at commit
+  e91a5debc10c395b36db7721dfff6326d697a1e2 (the one spirv 0.3.0 names). Its package carries no notice file.

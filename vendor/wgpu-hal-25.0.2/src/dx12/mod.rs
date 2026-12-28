@@ -80,6 +80,8 @@ mod conv;
 mod descriptor;
 mod device;
 mod instance;
+/// The Remaster's own: the programs file on Direct3D 12.
+pub mod programs;
 mod sampler;
 mod shader_compilation;
 mod suballocation;
@@ -393,6 +395,10 @@ impl D3DBlob {
     }
 }
 
+/// (The Remaster) How many of the screen's refreshes each picture shown with the screen (Fifo) stays: 1 to 4.
+pub static PRESENT_INTERVAL: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(1);
+
 #[derive(Clone, Debug)]
 pub struct Api;
 
@@ -654,6 +660,10 @@ pub struct Device {
     null_rtv_handle: descriptor::Handle,
     mem_allocator: Arc<Mutex<Allocator>>,
     dxc_container: Option<Arc<shader_compilation::DxcContainer>>,
+    /// (The Remaster) The stages of the programs file loaded so far, those made in this run by key, and by their text.
+    carried: crate::programs::Made,
+    made: crate::programs::Made,
+    by_text: crate::programs::Made,
     counters: Arc<wgt::HalCounters>,
 }
 
@@ -1066,6 +1076,8 @@ pub struct ShaderModule {
     naga: crate::NagaShader,
     raw_name: Option<ffi::CString>,
     runtime_checks: wgt::ShaderRuntimeChecks,
+    /// (The Remaster) Its part of the programs' keys, the constants each entry point reaches (programs.rs).
+    facts: crate::programs::Facts,
 }
 
 impl crate::DynShaderModule for ShaderModule {}
@@ -1073,6 +1085,8 @@ impl crate::DynShaderModule for ShaderModule {}
 pub(super) enum CompiledShader {
     Dxc(Direct3D::Dxc::IDxcBlob),
     Fxc(Direct3D::ID3DBlob),
+    /// (The Remaster) From the programs file, or made before in this run.
+    Kept(Arc<[u8]>),
 }
 
 impl CompiledShader {
@@ -1086,7 +1100,18 @@ impl CompiledShader {
                 pShaderBytecode: unsafe { shader.GetBufferPointer() },
                 BytecodeLength: unsafe { shader.GetBufferSize() },
             },
+            CompiledShader::Kept(bytes) => Direct3D12::D3D12_SHADER_BYTECODE {
+                pShaderBytecode: bytes.as_ptr().cast(),
+                BytecodeLength: bytes.len(),
+            },
         }
+    }
+
+    /// (The Remaster) The compiled stage itself.
+    fn bytes(&self) -> &[u8] {
+        let code = self.create_native_shader();
+        // SAFETY: the stage's own bytes, kept by `self`.
+        unsafe { core::slice::from_raw_parts(code.pShaderBytecode.cast(), code.BytecodeLength) }
     }
 
     unsafe fn destroy(self) {}
@@ -1316,6 +1341,17 @@ impl crate::Surface for Surface {
             | SurfaceTarget::SwapChainPanel(_) => {}
         }
 
+        // The colours the pictures are in, said at every configure: a chain resized to another format keeps those of the
+        // one before (an Rgba16Float picture then shows its light as if it were sRGB values: far too dark).
+        let colours = if config.format == wgt::TextureFormat::Rgba16Float {
+            Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709
+        } else {
+            Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709
+        };
+        if let Err(err) = unsafe { swap_chain.SetColorSpace1(colours) } {
+            log::warn!("SetColorSpace1: {err}");
+        }
+
         unsafe { swap_chain.SetMaximumFrameLatency(config.maximum_frame_latency) }
             .into_device_result("SetMaximumFrameLatency")?;
         let waitable = unsafe { swap_chain.GetFrameLatencyWaitableObject() };
@@ -1439,7 +1475,12 @@ impl crate::Queue for Queue {
             // We only allow immediate if ALLOW_TEARING is valid.
             wgt::PresentMode::Immediate => (0, Dxgi::DXGI_PRESENT_ALLOW_TEARING),
             wgt::PresentMode::Mailbox => (0, Dxgi::DXGI_PRESENT::default()),
-            wgt::PresentMode::Fifo => (1, Dxgi::DXGI_PRESENT::default()),
+            wgt::PresentMode::Fifo => (
+                PRESENT_INTERVAL
+                    .load(core::sync::atomic::Ordering::Relaxed)
+                    .clamp(1, 4),
+                Dxgi::DXGI_PRESENT::default(),
+            ),
             m => unreachable!("Cannot make surface with present mode {m:?}"),
         };
 

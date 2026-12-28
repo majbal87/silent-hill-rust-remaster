@@ -152,7 +152,6 @@ pub fn run(o: &Options) -> Result<(), String> {
     let card = gpu.name.clone();
     let mut draw = Offline::new(gpu, &o.data, play.two.clone(), play.frames_run.clone(), o);
     draw.renderer.set_flames(flames);
-    #[cfg(target_os = "macos")]
     if let Some(level) = o.readout {
         let (pictures, kept) = crate::readout::example();
         // (Beside the picture as the run's settings lay it at its start; no bar there: none, never over the picture.)
@@ -323,6 +322,8 @@ fn saves_in_memory(folder: &Path) -> Result<Saves, String> {
 
 /// The drawing offscreen: every picture drawn, every K-th read back and written as a PNG.
 struct Offline {
+    /// The newest step's question was asked before its picture (`handed_over`).
+    asked_first: bool,
     renderer: Renderer,
     out: Offscreen,
     two: Shared2d,
@@ -612,20 +613,38 @@ impl Offline {
             previews: crate::previews::Previews::new(data, Some(LOAD_WAIT), false),
             every_mix: None,
             hdr: None,
+            asked_first: false,
         }
     }
 }
 
-impl Draw for Offline {
+impl Offline {
     /// What the step asked of its picture, asked of the step's own scene (of the game's own screen pixel, whatever the
     /// pictures' size), the records it named waited for as the pictures wait for them.
-    fn handed_over(&mut self, frame: &engine::scene::Frame) {
+    fn ask(&mut self, frame: &engine::scene::Frame) {
         let started = Instant::now();
         self.renderer.ask_with_records(frame, LOAD_WAIT);
         if frame.sight.is_some() && self.frames_run.get() >= self.measure_from {
             self.ask.add(started.elapsed());
             let n = self.renderer.asked_draws();
             self.ask_draws = (self.ask_draws.0 + u64::from(n), self.ask_draws.1.max(n));
+        }
+    }
+}
+
+impl Draw for Offline {
+    /// The question asked when the window asks it (window.rs): at once where a record it names is not in yet, else after
+    /// the picture (`asked`).
+    fn handed_over(&mut self, frame: &engine::scene::Frame) {
+        self.asked_first = self.renderer.step_handed(frame);
+        if self.asked_first {
+            self.ask(frame);
+        }
+    }
+
+    fn asked(&mut self, frame: &engine::scene::Frame) {
+        if !self.asked_first {
+            self.ask(frame);
         }
     }
 

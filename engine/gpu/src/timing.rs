@@ -89,6 +89,8 @@ pub struct Timer {
 
 const COUNT: u32 = (PASSES.len() * 2) as u32;
 const BYTES: u64 = COUNT as u64 * 8;
+/// Each pass's two times are resolved apart, where a resolve may start.
+const RESOLVED_EACH: u64 = wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT;
 
 impl Timer {
     /// A timer, or None on a card without timestamps.
@@ -96,8 +98,8 @@ impl Timer {
         if !gpu.timestamps {
             return None;
         }
-        let buffer = |label, usage| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: BYTES, usage, mapped_at_creation: false })
+        let buffer = |label, size, usage| {
+            gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
         };
         gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let queries = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
@@ -112,8 +114,8 @@ impl Timer {
         let slots = (0..SLOTS)
             .map(|i| Slot {
                 first: i as u32 * COUNT,
-                resolved: buffer("pass times resolved", wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
-                read: buffer("pass times read", wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ),
+                resolved: buffer("pass times resolved", RESOLVED_EACH * PASSES.len() as u64, wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
+                read: buffer("pass times read", BYTES, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ),
                 state: Arc::new(AtomicU8::new(FREE)),
                 ran: [false; PASSES.len()],
             })
@@ -156,8 +158,13 @@ impl Timer {
                     }
                 }
                 DONE => {
-                    encoder.resolve_query_set(&self.queries, slot.first..slot.first + COUNT, &slot.resolved, 0);
-                    encoder.copy_buffer_to_buffer(&slot.resolved, 0, &slot.read, 0, BYTES);
+                    // Only the passes the frame drew: a card asked on Vulkan for a time never written waits for it
+                    // without end (the driver was reset).
+                    for pass in (0..PASSES.len()).filter(|&p| slot.ran[p]) {
+                        let (first, at) = (slot.first + pass as u32 * 2, pass as u64 * RESOLVED_EACH);
+                        encoder.resolve_query_set(&self.queries, first..first + 2, &slot.resolved, at);
+                        encoder.copy_buffer_to_buffer(&slot.resolved, at, &slot.read, pass as u64 * 16, 16);
+                    }
                     slot.state.store(READING, Ordering::Release);
                 }
                 _ => {}

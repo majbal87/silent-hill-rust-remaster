@@ -1,23 +1,31 @@
 # Silent Hill Rust Remaster (Rust Port)
 
+> This branch is the Windows source. The Mac app is built from [`main`](https://github.com/majbal87/silent-hill-rust-remaster/tree/main). How to build the Windows app: [docs/windows.md](docs/windows.md).
+
 <p align="center"><img src="app/macos/AppIcon.png" width="360" alt="Silent Hill Rust Remaster"></p>
 
-This is the original Silent Hill (PlayStation, 1999) as a native Mac app, rewritten in Rust. It isn't an emulator. The
+This is the original Silent Hill (PlayStation, 1999) as a native app for Mac and Windows, rewritten in Rust. It isn't an emulator. The
 game runs natively, and its 3D is drawn by a new engine written for this app.
 
 I tried to make the game I remembered, not the one I actually had.
 
 ## Download and play
 
-### [Download the app: Silent Hill Rust Remaster 1.5.1 (.dmg)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1.dmg)
+### [Mac: download Silent Hill Rust Remaster 1.5.1 (.dmg)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1.dmg)
 
-If you only want to play, this download is all you need; you don't need the source code. The app is built by GitHub
-Actions from the source in this repository, and GitHub signs a record of that build, so anyone can check where a
+### [Windows: download Silent Hill Rust Remaster 1.5.1 (setup)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1-Setup.exe)
+
+On Windows the same app also comes [as a folder](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1-Windows.zip), with nothing to install.
+
+If you only want to play, one of these downloads is all you need; you don't need the source code. Both apps are built by
+GitHub Actions from the source in this repository, and GitHub signs a record of each build, so anyone can check where a
 download came from ([how to check](#sharing-it)).
 
 1.5.1 is 1.5 with fixes; the [Version 1.5.1 release page](https://github.com/majbal87/silent-hill-rust-remaster/releases/tag/v1.5.1) lists them. If you have 1.5, just
 replace the app: your saves and settings stay, and it asks you for nothing. The release page says what happens from
 another version.
+
+**On a Mac**
 
 1. Download the app above, open the download and drag Silent Hill Rust Remaster onto Applications.
 2. Open the app. The first time, the Mac will stop it from opening.
@@ -25,10 +33,24 @@ another version.
 3. Point it at your own copy of the game. You only do this once: it builds everything it needs from that, and then
    you play.
 
-You'll need a Mac with Apple Silicon and macOS 14 or later, plus your own copy of the game: the US release,
-SLUS-00707, version 1.1, as a Redump image (the `.bin` and the `.cue`). The game isn't included in the app.
+You'll need a Mac with Apple Silicon and macOS 14 or later.
 
-The download also holds a second guide, What is new in the Remaster, which goes through every addition, with pictures.
+**On Windows**
+
+1. Download the setup above and run it.
+2. Windows will warn you, because the app isn't signed. Click More info, then Run anyway.
+   The guide inside the download, How to install and play, shows it.
+3. Point it at your own copy of the game. You only do this once: it builds everything it needs from that, and then
+   you play.
+
+You'll need a 64-bit PC with Windows 10 or 11 and a graphics card that runs DirectX 12. The Windows version is new and
+has had little testing so far. If something doesn't work on your PC, please tell me on the
+[Issues page](https://github.com/majbal87/silent-hill-rust-remaster/issues).
+
+On both you need your own copy of the game: the US release, SLUS-00707, version 1.1, as a Redump image (the `.bin` and
+the `.cue`). The game isn't included in the app.
+
+The Mac download also holds a second guide, What is new in the Remaster, which goes through every addition, with pictures.
 Both guides are web pages: open them in your browser. The app of an older version is replaced by the latest one; the
 older versions' source stays on the [Releases page](https://github.com/majbal87/silent-hill-rust-remaster/releases).
 
@@ -189,7 +211,8 @@ cargo build --release -p app          # or only the program: target/release/sile
 
 The release image itself is made by `tools/release/build.sh`, the same script GitHub Actions runs.
 
-It's Mac only, because it draws with Metal.
+It was made for the Mac first, then ported to Windows. The Windows source is on the
+[`windows` branch](https://github.com/majbal87/silent-hill-rust-remaster/tree/windows).
 
 The released app also carries two things that are made from the build. They aren't source, so they're not in this
 tree. One is the drawing programs, compiled ahead of time (`tools/pack-programs/pack.sh`; it needs the full Xcode's

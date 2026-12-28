@@ -32,12 +32,13 @@
 //! The blood's marking (`scene::Mark`) is kept in a stencil beside the depth: a marking draw marks where it draws, a
 //! draw only where unmarked draws where no mark is yet; the stencil is cleared each frame.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 use std::path::Path;
 
 use engine::draw2d::Canvas;
-use engine::scene::{Blend, Frame, Frames, Handed, Item, Mark, Shape, Transform};
+use engine::scene::{Band, Blend, Frame, Frames, Handed, Item, Mark, Shape, Transform};
+use engine::window::COMPUTER;
 
 use crate::black_level::{self, BlackLevel, OnPicture as _};
 use crate::flames::{FireLook, Flames};
@@ -590,15 +591,14 @@ impl Scratch {
             let unnamed = Named { thing: Thing::Effect, id: 0, mesh: None, part: 0, picture: None };
             w.draws.push(w.now.unwrap_or(unnamed));
         }
-        for v in world.iter().flatten().chain(&colour) {
-            self.records.extend_from_slice(&v.to_le_bytes());
+        // (Laid out whole, then put in at once: a fight's effects ask for some two thousand records a picture.)
+        let mut words = [[0u8; 4]; RECORD_BYTES / 4];
+        let floats = |v: &f32| v.to_le_bytes();
+        let numbers = world.iter().flatten().chain(&colour).map(floats).chain(bones.iter().chain(&texels).map(|v| v.to_le_bytes())).chain(extra.iter().chain(&self.light).map(floats));
+        for (word, v) in words.iter_mut().zip(numbers) {
+            *word = v;
         }
-        for v in bones.iter().chain(&texels) {
-            self.records.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in extra.iter().chain(&self.light) {
-            self.records.extend_from_slice(&v.to_le_bytes());
-        }
+        self.records.extend_from_slice(words.as_flattened());
         if self.lights_in_order {
             for v in self.order_now {
                 self.orders.extend_from_slice(&v.to_le_bytes());
@@ -634,10 +634,9 @@ impl Scratch {
                     let at = (items.len() / size) as u32;
                     let shapes = &item_shapes[first as usize * size..(first + count) as usize * size];
                     for corner in shapes.chunks_exact(size) {
-                        let bone = resources::CORNER_BONE_AT;
-                        items.extend_from_slice(&corner[..bone]);
-                        items.extend_from_slice(&(cmd.record | EFFECT).to_le_bytes());
-                        items.extend_from_slice(&corner[bone + 4..]);
+                        let bone = items.len() + resources::CORNER_BONE_AT;
+                        items.extend_from_slice(corner);
+                        items[bone..bone + 4].copy_from_slice(&(cmd.record | EFFECT).to_le_bytes());
                     }
                     cmd.geometry = Geometry::Items { first: at, count };
                     if let Some(before) = kept.checked_sub(1).map(|k| &mut list[k])
@@ -2723,7 +2722,7 @@ impl Renderer {
             self.up.also_settings.len(),
             every.len(),
             sets,
-            if keep { ", kept made" } else { ", let go once made: kept in the Mac's store" },
+            if keep { ", kept made".into() } else { format!(", let go once made: kept in the {COMPUTER}'s store") },
             started.elapsed().as_millis()
         );
         self.up.also_settings.len()
@@ -3012,7 +3011,7 @@ impl Renderer {
             return 0;
         }
         let n = self.drop_unmarked(true);
-        eprintln!("[up-front] every setting: {n} sets let go (the Mac's store keeps their programs)");
+        eprintln!("[up-front] every setting: {n} sets let go (the {COMPUTER}'s store keeps their programs)");
         0
     }
 
@@ -3048,7 +3047,7 @@ impl Renderer {
             let n = self.drop_unmarked(!hdr_next);
             if !made.is_empty() {
                 eprintln!(
-                    "[up-front] behind: {} settings made, {} still to make; {n} sets let go (the Mac's store keeps their programs)",
+                    "[up-front] behind: {} settings made, {} still to make; {n} sets let go (the {COMPUTER}'s store keeps their programs)",
                     made.len(),
                     self.up.behind.settings.len()
                 );
@@ -3176,7 +3175,7 @@ impl Renderer {
         // (The programs file, crate::programs: how much of the making it answered so far.)
         let [loaded, not_held, not_loaded] = crate::programs::counts();
         if loaded + not_held + not_loaded > 0 {
-            eprintln!("[programs] {loaded} stages from the programs file, {not_held} it does not hold, {not_loaded} this Mac did not load (those made as before)");
+            eprintln!("[programs] {loaded} stages from the programs file, {not_held} it does not hold, {not_loaded} this {COMPUTER} did not load (those made as before)");
         }
     }
 
@@ -4394,7 +4393,38 @@ impl Renderer {
         self.painting = painting;
     }
 
-    /// The game's question about a step's own scene (`Frame::sight`), asked as the step hands it over, never of a
+    /// A step's scene handed over: counted for the pictures laid once a step (`StepsAsked`; `ask` counts it too, a step
+    /// once however often), and the records its question names asked for now, before the step's picture. True: the
+    /// question itself is to be asked now too (`ask`), as one of them is not in yet (what the picture then shows hangs
+    /// on when each is asked for and filed) or as there is nothing to draw for it. False: every record is in, so when
+    /// the question is drawn changes nothing it or the picture shows, and it can be asked after the picture.
+    pub fn step_handed(&mut self, frame: &Frame) -> bool {
+        self.steps_asked.handed(frame);
+        let Some((rows, _)) = asked_at(frame) else { return true };
+        let resources = &mut self.resources;
+        let mut all_in = true;
+        let meshes = frame.rooms.iter().map(|r| &r.mesh).chain(frame.models.iter().map(|m| &m.mesh));
+        for mesh in meshes.chain(frame.characters.iter().flat_map(|c| c.meshes.iter().map(|m| &m.mesh))) {
+            let id = resources.mesh_id(mesh.as_str(), true);
+            all_in &= resources.mesh_in(id);
+        }
+        // (As `gather` names the effects' pictures.)
+        let fire = self.flames.of(frame.fire.as_ref().map(|f| f.name));
+        let sized = frame.fire.map(|f| (fire, f.foot)).filter(|(look, _)| look.size != 1.0);
+        let mut before = "";
+        for item in &frame.items {
+            let band = item_band(item, &sized_shape(item, sized.filter(|_| item.flame)), &rows);
+            let picture = band.map_or(item.picture.as_str(), |(b, _)| b.picture.as_str());
+            // (Effects come many of one picture together, and each picture need be asked for once.)
+            if picture != std::mem::replace(&mut before, picture) && !picture.is_empty() {
+                let id = resources.picture_id(picture, true);
+                all_in &= resources.picture_in(id);
+            }
+        }
+        !all_in
+    }
+
+    /// The game's question about a step's own scene (`Frame::sight`), asked before the next step runs, never of a
     /// blend between steps: the scene drawn again into a picture of one pixel, the game's screen pixel the question
     /// names (the console's white pixel; the game's own, so the same at any size of window or picture): it starts
     /// white, with its depth at the white pixel's, and every draw of the scene that can reach it is made over it in the
@@ -4405,11 +4435,8 @@ impl Renderer {
     pub fn ask(&mut self, frame: &Frame) -> u32 {
         let step = frame.clock.step;
         self.steps_asked.handed(frame);
-        let at = frame.sight.zip(camera::world_to_view(&frame.camera)).and_then(|(probe, rows)| {
-            camera::GamePixel::at(&frame.camera, &rows, probe.place).map(|pixel| (rows, pixel))
-        });
         self.asked_draws = 0;
-        let Some((rows, pixel)) = at else {
+        let Some((rows, pixel)) = asked_at(frame) else {
             self.sight.unseen(step);
             return 0;
         };
@@ -6197,6 +6224,9 @@ struct PlacedFlat {
     /// The patches, each with its box in the world once worked out (`boxed`; before, its box in the mesh).
     patches: Vec<(resources::Patch, Cell<[f32; 6]>)>,
     boxed: Cell<bool>,
+    /// The box in the world of each run of `RUN` patches, worked out when first asked: a room's floor has hundreds of
+    /// patches, and what lies on it (a pool of blood, a decal) lies on a few.
+    runs: OnceCell<Vec<[f32; 6]>>,
     /// Its sheets' patches of a farther place under those of a nearer (`resources::Flat::layered`).
     layered: Vec<(u32, u32, u32)>,
     /// The side its faces are seen from along `normal` (`resources::Flat::side`).
@@ -6211,19 +6241,21 @@ struct PlacedFlat {
 impl PlacedFlat {
     fn of(flat: &resources::Flat, world: &Transform) -> PlacedFlat {
         let mut placed = PlacedFlat::default();
-        placed.place(flat, world);
+        placed.place(flat, world, &turned(world));
         placed
     }
 
-    /// This plane made `flat` placed by `world` (its patches' room reused), its patches' boxes left to be worked out.
-    fn place(&mut self, flat: &resources::Flat, world: &Transform) {
-        (self.normal, self.offset) = world_plane(world, flat.normal, flat.offset);
+    /// This plane made `flat` placed by `world`, whose turn is `turn` (`turned`), its patches' room reused and their boxes
+    /// left to be worked out.
+    fn place(&mut self, flat: &resources::Flat, world: &Transform, turn: &[[f32; 3]; 3]) {
+        (self.normal, self.offset) = turned_plane(world, turn, flat.normal, flat.offset);
         self.rows = rows_of(world);
         self.patches.clear();
         self.patches.extend(flat.patches.iter().map(|p| (*p, Cell::new(p.bounds))));
         self.layered.clear();
         self.layered.extend_from_slice(&flat.layered);
         self.boxed.set(false);
+        self.runs.take();
         self.bounds = rows_box(&self.rows, &flat.bounds);
         // (The way is placed as the corners' turn is, so the side it is seen from along it holds under any placing.)
         self.side = flat.side;
@@ -6237,6 +6269,7 @@ impl PlacedFlat {
         self.patches.push((patch, Cell::new(patch.bounds)));
         self.layered.clear();
         self.boxed.set(true);
+        self.runs.take();
         self.side = side;
     }
 
@@ -6250,20 +6283,36 @@ impl PlacedFlat {
         }
         &self.patches
     }
+
+    /// The patches whose boxes overlap `bounds`, each its number and its box, in their order.
+    fn patches_over<'a>(&'a self, bounds: &'a [f32; 6]) -> impl Iterator<Item = (usize, [f32; 6])> + 'a {
+        const RUN: usize = 16;
+        let patches = self.patches();
+        let runs = || {
+            let boxes: Vec<[f32; 6]> = patches.iter().map(|p| p.1.get()).collect();
+            boxes.chunks(RUN).map(|run| box_of(run.iter())).collect()
+        };
+        let runs: &[_] = if patches.len() > RUN { self.runs.get_or_init(runs) } else { &[] };
+        let out_of_reach = |run: usize| runs.get(run).is_some_and(|b| !within(b, bounds, resources::IN_PLANE));
+        let near = patches.chunks(RUN).enumerate().filter(move |&(run, _)| !out_of_reach(run));
+        near.flat_map(|(run, some)| some.iter().enumerate().map(move |(n, p)| (run * RUN + n, p.1.get()))).filter(|(_, b)| overlap(b, bounds))
+    }
 }
 
 /// `InPlane`'s working room for the moving things, kept from picture to picture (each picture fills it anew; nothing
-/// in it carries over): the models', characters' and items' planes placed in the world (the first `count`, each with
-/// its place in the hand-over and the unit its sheets begin at), those planes by cell and the items' planes that may
-/// lie in another's by cell (`fill_cells`), those items' planes, the order's steps and the patches' boxes `meet`
-/// sweeps.
+/// in it carries over): the models' and characters' planes placed in the world (the first `count`, each with its place in
+/// the hand-over and the unit its sheets begin at), the models' by their offset (`by_offset`), the effects' planes (each
+/// its place in the hand-over, its unit and the side it is seen from, `PlacedFlat::side`), all of those by cell, the
+/// models' and characters' first (`PlanesByCell`), the order's steps and the patches' boxes `meet` sweeps.
 #[derive(Default)]
 struct InPlaneWork {
     moving: Vec<(usize, usize, PlacedFlat)>,
     count: usize,
-    cells: Cells<Vec<usize>>,
-    by_items: Cells<Vec<usize>>,
-    candidates: Vec<(usize, usize, [f32; 3], f32, f32, [f32; 6])>,
+    by_offset: Vec<u64>,
+    effects: Vec<(usize, usize, f32)>,
+    cells: PlanesByCell,
+    /// The effect asked now, as a plane of one patch (`PlacedFlat::place_one`).
+    effect: PlacedFlat,
     over: Vec<Order>,
     boxes: [Vec<(usize, [f32; 6])>; 2],
     /// The rooms' and models' faces drawn nearer than they lie this picture, each with the box an effect it can hide is
@@ -6284,23 +6333,193 @@ impl InPlaneWork {
     }
 }
 
-/// `cells` made the planes' cells (`resources::plane_key`; the i-th key the i-th plane's): each cell's list of planes
-/// emptied and filled anew in the planes' order, its room kept from the last picture; a cell no plane lay in at the
-/// last fill let go, so the map holds only the cells in use of late. A cell's list may be kept empty (`in_cell`).
-fn fill_cells(cells: &mut Cells<Vec<usize>>, keys: impl Iterator<Item = [i32; 4]>) {
-    cells.retain(|_, list| {
-        let used = !list.is_empty();
-        list.clear();
-        used
-    });
-    for (i, key) in keys.enumerate() {
-        cells.entry(key).or_default().push(i);
+/// A plane as `PlanesByCell` keeps it: what two planes are asked by.
+struct Plane {
+    normal: [f32; 3],
+    offset: f32,
+    bounds: [f32; 6],
+    asks: bool,
+}
+
+impl Plane {
+    /// Whether two planes are one and the boxes of their faces overlap (`meet`'s first question).
+    fn touches(&self, other: &Plane) -> bool {
+        one_way(self.normal, other.normal) && (self.offset - other.offset).abs() <= resources::IN_PLANE && overlap(&self.bounds, &other.bounds)
     }
 }
 
-/// The planes in `cell` (none: no list, or a list kept empty).
-fn in_cell<'a>(cells: &'a Cells<Vec<usize>>, cell: &[i32; 4]) -> &'a [usize] {
-    cells.get(cell).map_or(&[][..], Vec::as_slice)
+/// Planes by cell (`resources::plane_key`), and each cell's by where their boxes begin along an axis the cell's planes run
+/// along: so a plane is asked only against those of its cell and the two beside it whose boxes it reaches along the
+/// plane, not against every one. (A fight's blood lies in hundreds of pools on one floor: each asked against each was
+/// most of a picture's work, and grew with their square.)
+#[derive(Default)]
+struct PlanesByCell {
+    planes: Vec<Plane>,
+    /// The planes to be sorted, each one number: its cell (`cell_number`, from bit 64), where its box begins (`rising`,
+    /// from bit 32) and its place in `planes`.
+    sorted: Vec<u128>,
+    /// The planes sorted, each cell's together.
+    spread: Vec<Spread>,
+}
+
+/// A sorted plane: its cell, its place in `PlanesByCell::planes`, whether it asks (`PlanesByCell::put`), and where its box
+/// begins and ends along the two axes its cell is spread along (`along`; the ends `IN_PLANE` farther).
+#[derive(Clone, Copy)]
+struct Spread {
+    cell: u64,
+    number: u32,
+    asks: bool,
+    begins: [f32; 2],
+    ends: [f32; 2],
+}
+
+impl Spread {
+    /// Those of `after` (one cell's, none beginning before this one does) that this one's box reaches along the plane.
+    fn reached<'a>(&'a self, after: &'a [Spread]) -> impl Iterator<Item = &'a Spread> {
+        let across = |q: &Spread| (self.begins[1] <= q.ends[1]) & (q.begins[1] <= self.ends[1]);
+        after.iter().take_while(|q| q.begins[0] <= self.ends[0]).filter(move |q| across(q))
+    }
+
+    /// Whether the one of the two put first asks.
+    fn first_asks(&self, other: &Spread) -> bool {
+        if self.number < other.number { self.asks } else { other.asks }
+    }
+}
+
+impl PlanesByCell {
+    fn clear(&mut self) {
+        self.planes.clear();
+        self.sorted.clear();
+        self.spread.clear();
+    }
+
+    /// The next plane (its number: how many were put before it). `asks`: `touching` finds those it touches of the ones put
+    /// after it. `sort` once all are put.
+    fn put(&mut self, normal: [f32; 3], offset: f32, bounds: [f32; 6], asks: bool) {
+        let key @ [a, b, c, _] = resources::plane_key(normal, offset);
+        let begins = rising(bounds[along([a, b, c])[0]]);
+        self.sorted.push(u128::from(cell_number(key)) << 64 | u128::from(begins) << 32 | self.planes.len() as u128);
+        self.planes.push(Plane { normal, offset, bounds, asks });
+    }
+
+    fn sort(&mut self) {
+        self.sorted.sort_unstable();
+        self.spread.clear();
+        self.spread.extend(self.sorted.iter().map(|&p| {
+            let (cell, number) = ((p >> 64) as u64, p as u32);
+            let plane = &self.planes[number as usize];
+            let axes = along(cell_way(cell));
+            Spread { cell, number, asks: plane.asks, begins: axes.map(|k| plane.bounds[k]), ends: axes.map(|k| plane.bounds[k + 3] + resources::IN_PLANE) }
+        }));
+    }
+
+    /// Every two of these planes, in one cell or in two side by side, that touch (`Plane::touches`), once, the one put
+    /// first first, where that one asks.
+    fn touching(&self, mut each: impl FnMut(usize, usize)) {
+        let mut each = |p: &Spread, q: &Spread| {
+            let (a, b) = (p.number.min(q.number) as usize, p.number.max(q.number) as usize);
+            if p.first_asks(q) && self.planes[a].touches(&self.planes[b]) {
+                each(a, b);
+            }
+        };
+        let mut rest = self.spread.as_slice();
+        while let Some(first) = rest.first() {
+            let (cell, after) = rest.split_at(cell_from(rest));
+            let beside = if after.first().is_some_and(|q| q.cell == first.cell + 1) { &after[..cell_from(after)] } else { &[] };
+            // (The planes of effects turned the other way lie in cells of their own, where none asks.)
+            if cell.iter().chain(beside).any(|p| p.asks) {
+                for (n, p) in cell.iter().enumerate() {
+                    p.reached(&cell[n + 1..]).for_each(|q| each(p, q));
+                }
+                across(cell, beside, &mut each);
+            }
+            rest = after;
+        }
+    }
+
+    /// Every plane of these and every one of `other`, in one cell or in two side by side, that touch, once.
+    fn touching_those_of(&self, other: &PlanesByCell, mut each: impl FnMut(usize, usize)) {
+        let mut each = |p: &Spread, q: &Spread| {
+            let (a, b) = (p.number as usize, q.number as usize);
+            if self.planes[a].touches(&other.planes[b]) {
+                each(a, b);
+            }
+        };
+        let (mut rest, mut near) = (self.spread.as_slice(), other.spread.as_slice());
+        while let Some(first) = rest.first() {
+            let (cell, after) = rest.split_at(cell_from(rest));
+            while near.first().is_some_and(|q| q.cell < first.cell.saturating_sub(1)) {
+                near = &near[1..];
+            }
+            let mut beside = near;
+            while beside.first().is_some_and(|q| q.cell <= first.cell + 1) {
+                let (one, more) = beside.split_at(cell_from(beside));
+                across(cell, one, &mut each);
+                beside = more;
+            }
+            rest = after;
+        }
+    }
+
+    /// The planes in the cells `[way, low]` to `[way, high]`.
+    fn between(&self, [a, b, c]: [i32; 3], low: i32, high: i32) -> impl Iterator<Item = usize> + '_ {
+        let (low, high) = (cell_number([a, b, c, low]), cell_number([a, b, c, high]));
+        let from = self.spread.partition_point(|p| p.cell < low);
+        self.spread[from..].iter().take_while(move |p| p.cell <= high).map(|p| p.number as usize)
+    }
+}
+
+/// Every plane of `cell` and every one of `beside`, one cell each, whose boxes reach one another along the plane, once:
+/// from each, those of the other cell that begin where it does or after.
+fn across(cell: &[Spread], beside: &[Spread], each: &mut impl FnMut(&Spread, &Spread)) {
+    let mut after = beside;
+    for p in cell {
+        while after.first().is_some_and(|q| q.begins[0] < p.begins[0]) {
+            after = &after[1..];
+        }
+        p.reached(after).for_each(|q| each(p, q));
+    }
+    let mut after = cell;
+    for q in beside {
+        while after.first().is_some_and(|p| p.begins[0] <= q.begins[0]) {
+            after = &after[1..];
+        }
+        q.reached(after).for_each(|p| each(p, q));
+    }
+}
+
+/// How many of `sorted` from its first lie in the first's cell.
+fn cell_from(sorted: &[Spread]) -> usize {
+    sorted.iter().take_while(|p| p.cell == sorted[0].cell).count()
+}
+
+/// A cell (`resources::plane_key`) as one number, the cells of one way together, side by side in offset.
+fn cell_number([a, b, c, offset]: [i32; 4]) -> u64 {
+    let way = |v: i32| ((v + 64) & 0xff) as u64;
+    way(a) << 48 | way(b) << 40 | way(c) << 32 | u64::from(offset as u32 ^ (1 << 31))
+}
+
+/// The way of a cell's planes, as `resources::plane_key` gives it.
+fn cell_way(cell: u64) -> [i32; 3] {
+    [48, 40, 32].map(|at| (cell >> at & 0xff) as i32 - 64)
+}
+
+/// The two axes the planes of a cell run along the most, by their way (`resources::plane_key`): not the one they face.
+fn along(way: [i32; 3]) -> [usize; 2] {
+    let [a, b, c] = way.map(i32::abs);
+    if a >= b && a >= c {
+        [2, 1]
+    } else if b >= c {
+        [0, 2]
+    } else {
+        [0, 1]
+    }
+}
+
+/// A number whose order is `v`'s.
+fn rising(v: f32) -> u32 {
+    let bits = v.to_bits();
+    bits ^ (((bits as i32 >> 31) as u32) | 1 << 31)
 }
 
 /// The rooms handed over and what they give the order, kept while the same rooms are handed over in the same places
@@ -6310,7 +6529,7 @@ fn in_cell<'a>(cells: &'a Cells<Vec<usize>>, cell: &[i32; 4]) -> &'a [usize] {
 struct Placed {
     rooms: Vec<(MeshId, [u32; 12], u32)>,
     flats: Vec<(usize, usize, PlacedFlat)>,
-    cells: Cells<Vec<usize>>,
+    cells: PlanesByCell,
     over: Vec<Order>,
     /// The groups each room shows (`Room::groups`): a surface not shown has nothing laid on it.
     shown: Vec<Vec<u16>>,
@@ -6766,41 +6985,8 @@ struct WorldFlat<'a> {
     flat: &'a PlacedFlat,
 }
 
-/// A plane's cell (`resources::plane_key`) hashed by multiplying its words in (the std hash's resistance to chosen keys
-/// is not needed for a frame's planes, and its cost was most of `InPlane`'s).
-#[derive(Default)]
-struct CellHasher(u64);
-
-impl std::hash::Hasher for CellHasher {
-    fn finish(&self) -> u64 {
-        // The high words folded into the low bits the table picks its slot by.
-        let h = (self.0 ^ (self.0 >> 32)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        h ^ (h >> 29)
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for chunk in bytes.chunks(8) {
-            let mut word = [0u8; 8];
-            word[..chunk.len()].copy_from_slice(chunk);
-            self.write_u64(u64::from_le_bytes(word));
-        }
-    }
-    fn write_u32(&mut self, v: u32) {
-        self.write_u64(u64::from(v));
-    }
-    fn write_i32(&mut self, v: i32) {
-        self.write_u64(u64::from(v as u32));
-    }
-    fn write_usize(&mut self, v: usize) {
-        self.write_u64(v as u64);
-    }
-    fn write_u64(&mut self, v: u64) {
-        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-}
-
-type Cells<V> = HashMap<[i32; 4], V, std::hash::BuildHasherDefault<CellHasher>>;
-
 /// The cells a plane may share with another: its own and the two beside it in offset.
+#[cfg(test)]
 fn cells_near(normal: [f32; 3], offset: f32) -> [[i32; 4]; 3] {
     let k = resources::plane_key(normal, offset);
     [-1, 0, 1].map(|d| [k[0], k[1], k[2], k[3] + d])
@@ -6888,21 +7074,16 @@ impl InPlane {
                     placed.boxes.push((box_of(placed.flats[planes.clone()].iter().map(|f| &f.2.bounds)), planes));
                 }
             }
-            for (i, (_, _, f)) in placed.flats.iter().enumerate() {
-                placed.cells.entry(resources::plane_key(f.normal, f.offset)).or_default().push(i);
+            for (_, _, f) in &placed.flats {
+                placed.cells.put(f.normal, f.offset, f.bounds, true);
             }
+            placed.cells.sort();
             let mut boxes = Default::default();
-            for (i, (r, first, f)) in placed.flats.iter().enumerate() {
-                let a = WorldFlat { handed: handed[0][*r], first: *first, flat: f };
-                for cell in cells_near(f.normal, f.offset) {
-                    for &j in placed.cells.get(&cell).map_or(&[][..], |v| v.as_slice()) {
-                        let (s, first, g) = &placed.flats[j];
-                        if j > i && s != r {
-                            meet(&a, &WorldFlat { handed: handed[0][*s], first: *first, flat: g }, &mut boxes, &mut placed.over);
-                        }
-                    }
-                }
-            }
+            let plane = |i: usize| {
+                let (r, first, flat) = &placed.flats[i];
+                WorldFlat { handed: handed[0][*r], first: *first, flat }
+            };
+            placed.cells.touching(|i, j| meet(&plane(i), &plane(j), &mut boxes, &mut placed.over));
             placed.rooms = rooms;
         }
         // The models, characters and items placed for this picture. The laid rule for the models: their patches laid on a
@@ -6918,10 +7099,10 @@ impl InPlane {
             let first = sheets_of(&mut units, ids[1][n]);
             firsts[1].push(first);
             let Some(mesh) = resources.mesh(ids[1][n]) else { continue };
-            let from = work.count;
+            let (from, turn) = (work.count, turned(&model.world));
             for f in &mesh.flats {
                 let plane = work.next(handed[1][n], first.0);
-                plane.place(f, &model.world);
+                plane.place(f, &model.world, &turn);
                 for l in &f.laid {
                     raised_now.push((lifts_now.len(), Raised::of(l, plane, &model.world, first.0 + l.sheet as usize, handed[1][n])));
                     let ((normal, offset), own) = (world_plane(&model.world, f.normal, f.offset), world_plane(&model.world, f.normal, f.offset - l.lift).1);
@@ -7006,10 +7187,14 @@ impl InPlane {
                 if let Some(mesh) = resources.mesh(ids[2][k]) {
                     // A part's faces are placed by its bone, or a bent part's by each corner's own (scene.wgsl
                     // `system_of`).
+                    let mut turn = (usize::MAX, [[0.0; 3]; 3]);
                     for f in &mesh.flats {
                         let bone = usize::from(if mesh.own_bones { f.bone } else { on.bone });
                         if let Some(world) = character.bones.get(bone) {
-                            work.next(handed[2][c], first.0).place(f, world);
+                            if turn.0 != bone {
+                                turn = (bone, turned(world));
+                            }
+                            work.next(handed[2][c], first.0).place(f, world, &turn.1);
                         }
                     }
                 }
@@ -7036,12 +7221,20 @@ impl InPlane {
             raised_faces.extend(rooms.chain(models.map(|m| m.1)).filter_map(|f| Some((f, f.seen_from(eye)?))));
         }
         let mut raised_items: Vec<(usize, f32)> = Vec::new();
-        // The items' planes: an item is placed only where its plane is a mesh's or another item's (a snowflake facing
-        // the camera lies in none, a ring on the ground in the ground's).
+        // The planes by cell, the models' and characters' first, each effect's after them.
+        work.cells.clear();
+        for (_, _, f) in &work.moving[..work.count] {
+            work.cells.put(f.normal, f.offset, f.bounds, true);
+        }
+        let models = &work.moving[..models_end];
+        work.by_offset.clear();
+        if !frame.items.is_empty() {
+            work.by_offset.extend(models.iter().enumerate().map(|(n, (_, _, f))| u64::from(rising(f.offset)) << 32 | n as u64));
+            work.by_offset.sort_unstable();
+        }
         let mut item_units: Vec<usize> = Vec::with_capacity(frame.items.len());
         let mut lifts: Vec<[f32; 3]> = Vec::with_capacity(frame.items.len());
-        let mut candidates = std::mem::take(&mut work.candidates);
-        candidates.clear();
+        work.effects.clear();
         for (e, (item, shape)) in frame.items.iter().zip(shapes).enumerate() {
             // A pass of the draw before it is that draw's face, not a face of its own: the game draws one shape several
             // times at one place of its order (a blood pool's Subtract, Subtract, Add), handed over as one item a pass,
@@ -7065,7 +7258,8 @@ impl InPlane {
                 lifts.push([0.0; 3]);
                 continue;
             }
-            let lift = lying_on(&shape.corners, placed, &work.moving[..models_end]);
+            let own = plane_through(shape.corners[0], shape.corners[1], shape.corners[2]);
+            let lift = own.map_or([0.0; 3], |plane| lying_on(&shape.corners, plane, placed, models, &work.by_offset));
             lifts.push(lift);
             let c = &shape.corners.map(|p| add3(p, lift));
             // The faces drawn nearer than they lie that it lies on: over each, as the game paints it.
@@ -7074,61 +7268,56 @@ impl InPlane {
                 raised_items.push((unit, share));
             }
             for t in [[0, 1, 2], [2, 1, 3]] {
-                if let Some((normal, offset)) = plane_through(c[t[0]], c[t[1]], c[t[2]]) {
+                // (Not moved, its first half's plane is known.)
+                let plane = if t[0] == 0 && lift == [0.0; 3] { own } else { plane_through(c[t[0]], c[t[1]], c[t[2]]) };
+                if let Some((normal, offset)) = plane {
                     let bounds = std::array::from_fn(|k| {
                         let v = t.iter().map(|&i| c[i][k % 3]);
                         if k < 3 { v.fold(f32::INFINITY, f32::min) } else { v.fold(f32::NEG_INFINITY, f32::max) }
                     });
                     // An effect is seen from both sides: it lies in its plane either way.
                     for (normal, offset, side) in [(normal, offset, 1.0), (normal.map(|v| -v), -offset, -1.0)] {
-                        candidates.push((handed[3][e], unit, normal, offset, side, bounds));
+                        work.effects.push((handed[3][e], unit, side));
+                        // (Two effects each lie both ways: what they are to each other the one way, they are the other way too.)
+                        work.cells.put(normal, offset, bounds, side > 0.0);
                     }
                 }
             }
         }
-        let key = |(_, _, f): &(usize, usize, PlacedFlat)| resources::plane_key(f.normal, f.offset);
-        fill_cells(&mut work.cells, work.moving[..work.count].iter().map(key));
-        fill_cells(&mut work.by_items, candidates.iter().map(|c| resources::plane_key(c.2, c.3)));
-        let not_items = work.count;
-        for (i, &(rank, unit, normal, offset, side, bounds)) in candidates.iter().enumerate() {
-            let other_item = |cell: &[i32; 4]| in_cell(&work.by_items, cell).iter().any(|&j| j != i && candidates[j].1 != unit);
-            if cells_near(normal, offset).iter().any(|c| placed.cells.contains_key(c) || !in_cell(&work.cells, c).is_empty() || other_item(c)) {
-                let patch = resources::Patch { sheet: 0, group: 0, behind: EFFECT_BEHIND, bounds, top: 0, lift: 0.0 };
-                work.next(rank, unit).place_one(normal, offset, side, patch);
-            }
-        }
-        work.candidates = candidates;
         work.raised = raised_faces;
-        // The items' planes put in their cells after the others' (the lists as one fill of all of them gives).
-        for i in not_items..work.count {
-            work.cells.entry(key(&work.moving[i])).or_default().push(i);
-        }
-        let moving = &work.moving[..work.count];
+        work.cells.sort();
         // The order: the rooms' among themselves as kept, and each moving thing's against the rooms and one another.
-        let over = &mut work.over;
+        let InPlaneWork { moving, count, effects, cells, effect, over, boxes, .. } = work;
+        let (moving, cells) = (&moving[..*count], &*cells);
         over.clear();
         over.extend_from_slice(&placed.over);
         over.extend_from_slice(&among);
-        let boxes = &mut work.boxes;
-        for (i, (rank, first, f)) in moving.iter().enumerate() {
-            let a = WorldFlat { handed: *rank, first: *first, flat: f };
-            for cell in cells_near(f.normal, f.offset) {
-                for &j in placed.cells.get(&cell).map_or(&[][..], |v| v.as_slice()) {
-                    let (r, first, g) = &placed.flats[j];
-                    meet(&a, &WorldFlat { handed: handed[0][*r], first: *first, flat: g }, boxes, over);
-                }
-                // (Two effects' planes each lie both ways: what they are to each other the one way, they are the other way too.)
-                if i >= not_items && f.side < 0.0 {
-                    continue;
-                }
-                for &j in in_cell(&work.cells, &cell) {
-                    let (rank, first, g) = &moving[j];
-                    if j > i {
-                        meet(&a, &WorldFlat { handed: *rank, first: *first, flat: g }, boxes, over);
-                    }
-                }
+        // (An effect's plane: a patch of its own, of the one layer the effects lie in.)
+        fn plane_of<'a>(i: usize, moving: &'a [(usize, usize, PlacedFlat)], effects: &[(usize, usize, f32)], planes: &[Plane], effect: &'a mut PlacedFlat) -> WorldFlat<'a> {
+            if let Some((handed, first, flat)) = moving.get(i) {
+                return WorldFlat { handed: *handed, first: *first, flat };
             }
+            let ((handed, first, side), p) = (effects[i - moving.len()], &planes[i]);
+            effect.place_one(p.normal, p.offset, side, resources::Patch { sheet: 0, group: 0, behind: EFFECT_BEHIND, bounds: p.bounds, top: 0, lift: 0.0 });
+            WorldFlat { handed, first, flat: effect }
         }
+        cells.touching_those_of(&placed.cells, |i, j| {
+            let (room, first, flat) = &placed.flats[j];
+            let b = WorldFlat { handed: handed[0][*room], first: *first, flat };
+            meet(&plane_of(i, moving, effects, &cells.planes, effect), &b, boxes, over);
+        });
+        cells.touching(|i, j| {
+            if let Some((handed, first, flat)) = moving.get(i) {
+                let a = WorldFlat { handed: *handed, first: *first, flat };
+                meet(&a, &plane_of(j, moving, effects, &cells.planes, effect), boxes, over);
+                return;
+            }
+            // Two effects: `meet`'s answer at once, the one handed over last under.
+            let ((a, unit_a, _), (b, unit_b, _)) = (effects[i - moving.len()], effects[j - moving.len()]);
+            if a != b && reach_along(&cells.planes[i], &cells.planes[j]) {
+                over.push(if b > a { (unit_b, unit_a, 1, false) } else { (unit_a, unit_b, 1, false) });
+            }
+        });
         let raised = raise(units, over);
         // Each laid patch's share of its depth this picture (`lift_share`), 1 for every other unit.
         let mut shares = vec![1.0f32; units];
@@ -7224,7 +7413,7 @@ fn within_places(items: &[Item], shapes: &[ItemShape]) -> Vec<f32> {
     items.iter().zip(&steps).map(|(i, &n)| i.ordered_at.map_or(0.0, |at| n as f32 * step(at))).collect()
 }
 
-/// How far an effect of corners `corners` is moved onto the face of a room or a model (`rooms`' planes, `models`) it
+/// How far an effect of corners `corners`, in plane `(normal, offset)`, is moved onto the face of a room or a model (`rooms`' planes, `models`) it
 /// lies on: none, or the way to the nearest such face's plane whose faces it lies over, where that plane runs as the
 /// effect does and lies within the game's unit of it. The game draws by its order, not by depth: where it puts
 /// something on the ground at the ground's height (a blood pool, at the height the ground's collision gives), the
@@ -7233,42 +7422,55 @@ fn within_places(items: &[Item], shapes: &[ItemShape]) -> Vec<f32> {
 /// in the order. Drawn in that face's plane, the effect takes its place among the plane's faces as the game orders it
 /// (`meet`), and the card's depth never hides it under the face it lies on. Each corner moves by under a 256th of a
 /// metre at most along the plane's way: on the screen, nowhere.
-fn lying_on(corners: &[[f32; 3]; 4], placed: &Placed, models: &[(usize, usize, PlacedFlat)]) -> [f32; 3] {
-    let Some((normal, offset)) = plane_through(corners[0], corners[1], corners[2]) else { return [0.0; 3] };
+fn lying_on(corners: &[[f32; 3]; 4], (normal, offset): ([f32; 3], f32), placed: &Placed, models: &[(usize, usize, PlacedFlat)], by_offset: &[u64]) -> [f32; 3] {
     let bounds: [f32; 6] = std::array::from_fn(|k| {
         let v = corners.iter().map(|c| c[k % 3]);
         if k < 3 { v.fold(f32::INFINITY, f32::min) } else { v.fold(f32::NEG_INFINITY, f32::max) }
     });
     let reach = GAME_UNIT + resources::IN_PLANE;
-    let mut nearest: Option<([f32; 3], f32)> = None;
-    let mut consider = |n: [f32; 3], o: f32, f: &PlacedFlat| {
-        let way = n[0] * f.normal[0] + n[1] * f.normal[1] + n[2] * f.normal[2];
+    // (Of two as near, the first by `place`.)
+    let mut nearest: Option<([f32; 3], f32, [i64; 3])> = None;
+    let mut consider = |n: [f32; 3], o: f32, f: &PlacedFlat, place: [i64; 3]| {
         let gap = f.offset - o;
-        if way < resources::SAME_WAY || gap.abs() > reach || nearest.is_some_and(|(_, g)| g.abs() <= gap.abs()) {
+        if gap.abs() > reach || !one_way(n, f.normal) || nearest.is_some_and(|(_, g, p)| g.abs() < gap.abs() || (g.abs() == gap.abs() && p <= place)) {
             return;
         }
         let moved = std::array::from_fn(|k| bounds[k] + n[k % 3] * gap);
-        if overlap(&moved, &f.bounds) && f.patches().iter().any(|(_, b)| overlap(&moved, &b.get())) {
-            nearest = Some((n, gap));
+        if overlap(&moved, &f.bounds) && f.patches_over(&moved).next().is_some() {
+            nearest = Some((n, gap, place));
         }
     };
     // An effect is seen from both sides: it lies on a face turned either way.
-    for (n, o) in [(normal, offset), (normal.map(|v| -v), -offset)] {
+    for (side, n, o) in [(0, normal, offset), (2, normal.map(|v| -v), -offset)] {
         let key = resources::plane_key(n, o);
-        let (low, high) = (((o - reach) / resources::PLANE_CELL).floor() as i32, ((o + reach) / resources::PLANE_CELL).floor() as i32);
-        for at in low..=high {
-            for &j in placed.cells.get(&[key[0], key[1], key[2], at]).map_or(&[][..], |v| v.as_slice()) {
-                consider(n, o, &placed.flats[j].2);
-            }
+        let cell = resources::offset_cell;
+        for j in placed.cells.between([key[0], key[1], key[2]], cell(o - reach), cell(o + reach)) {
+            let f = &placed.flats[j].2;
+            consider(n, o, f, [side, i64::from(cell(f.offset)), j as i64]);
         }
-        for (_, _, f) in models {
-            consider(n, o, f);
+        // (The models' a hair farther along than `consider` lets through.)
+        let (low, high) = (rising(o - 2.0 * reach), rising(o + 2.0 * reach));
+        let from = by_offset.partition_point(|&m| ((m >> 32) as u32) < low);
+        for m in by_offset[from..].iter().take_while(|&&m| (m >> 32) as u32 <= high).map(|&m| m as u32 as usize) {
+            consider(n, o, &models[m].2, [side + 1, 0, m as i64]);
         }
     }
     match nearest {
-        Some((n, gap)) if gap.abs() > resources::IN_PLANE => n.map(|v| v * gap),
+        Some((n, gap, _)) if gap.abs() > resources::IN_PLANE => n.map(|v| v * gap),
         _ => [0.0; 3],
     }
+}
+
+/// Whether two planes that touch reach each other along the axis `meet` sweeps their patches along.
+fn reach_along(a: &Plane, b: &Plane) -> bool {
+    let x = swept(a.normal);
+    b.bounds[x + 3] >= a.bounds[x] && b.bounds[x] <= a.bounds[x + 3]
+}
+
+/// The axis `meet` sweeps the patches of a plane turned `normal` along: one it runs along.
+fn swept(normal: [f32; 3]) -> usize {
+    let n = normal.map(f32::abs);
+    if n[0] >= n[1] && n[0] >= n[2] { 2 } else { 0 }
 }
 
 /// The order between two planes of two things (`a`, `b`): where they are one plane and their patches overlap, the
@@ -7283,10 +7485,10 @@ fn meet(wa: &WorldFlat, wb: &WorldFlat, boxes: &mut [Vec<(usize, [f32; 6])>; 2],
         return;
     }
     // The two planes' patches where the planes meet, swept along an axis the plane runs along.
-    let x = if a.normal[0].abs() >= a.normal[1].abs() && a.normal[0].abs() >= a.normal[2].abs() { 2 } else { 0 };
+    let x = swept(a.normal);
     for (side, f, other) in [(0, a, b), (1, b, a)] {
         boxes[side].clear();
-        boxes[side].extend(f.patches().iter().enumerate().map(|(n, p)| (n, p.1.get())).filter(|(_, b)| overlap(b, &other.bounds)));
+        boxes[side].extend(f.patches_over(&other.bounds));
         boxes[side].sort_by(|p, q| p.1[x].total_cmp(&q.1[x]));
     }
     let mut from = 0;
@@ -7406,14 +7608,23 @@ fn overlap(a: &[f32; 6], b: &[f32; 6]) -> bool {
 /// A mesh's plane (the way its faces face, and its offset) placed by `world`: the way its faces' corners turn in the
 /// world (a mirroring transform turns them the other way).
 fn world_plane(world: &Transform, normal: [f32; 3], offset: f32) -> ([f32; 3], f32) {
-    // The way turns as the faces' corners' cross product does: by the rotation's cofactors (its columns' cross
-    // products); a point of the plane moves with the transform.
+    turned_plane(world, &turned(world), normal, offset)
+}
+
+/// How a mesh's planes' ways turn under `world`: as the faces' corners' cross product does, by the rotation's cofactors
+/// (its columns' cross products).
+fn turned(world: &Transform) -> [[f32; 3]; 3] {
     let r = &world.rotation;
     let column = |c: usize| [r[0][c], r[1][c], r[2][c]];
     let (c0, c1, c2) = (column(0), column(1), column(2));
-    let (x, y, z) = (cross(c1, c2), cross(c2, c0), cross(c0, c1));
+    [cross(c1, c2), cross(c2, c0), cross(c0, c1)]
+}
+
+/// `world_plane`, the placing's turn (`turned`) known.
+fn turned_plane(world: &Transform, [x, y, z]: &[[f32; 3]; 3], normal: [f32; 3], offset: f32) -> ([f32; 3], f32) {
     let n = std::array::from_fn(|a| normal[0] * x[a] + normal[1] * y[a] + normal[2] * z[a]);
     let Some(n) = unit(n) else { return (normal, offset) };
+    // (A point of the plane moves with the transform.)
     let point = world.apply(normal.map(|v| v * offset));
     (n, n[0] * point[0] + n[1] * point[1] + n[2] * point[2])
 }
@@ -7432,16 +7643,10 @@ fn centre_depth(rows: &[[f32; 4]; 3], world: &Transform, bounds: &[f32; 6]) -> f
 
 /// A mesh's box (`bounds`) placed by a placing's rows (`rows_of`), as a box in the world.
 fn rows_box(rows: &[[f32; 4]; 3], bounds: &[f32; 6]) -> [f32; 6] {
-    let mut out = [f32::INFINITY, f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
-    for k in 0..8 {
-        let p = [bounds[if k & 1 == 0 { 0 } else { 3 }], bounds[if k & 2 == 0 { 1 } else { 4 }], bounds[if k & 4 == 0 { 2 } else { 5 }]];
-        let w = camera::in_view(rows, p);
-        for a in 0..3 {
-            out[a] = out[a].min(w[a]);
-            out[a + 3] = out[a + 3].max(w[a]);
-        }
-    }
-    out
+    // (The least and the most of the box's eight corners, each a sum of one end's share along each axis: the sum of the
+    // least shares, and of the most, number for number, as a sum never falls when a share of it rises.)
+    let end = |r: &[f32; 4], pick: fn(f32, f32) -> f32| pick(r[0] * bounds[0], r[0] * bounds[3]) + pick(r[1] * bounds[1], r[1] * bounds[4]) + pick(r[2] * bounds[2], r[2] * bounds[5]) + r[3];
+    std::array::from_fn(|k| if k < 3 { end(&rows[k], f32::min) } else { end(&rows[k - 3], f32::max) })
 }
 
 /// One part's draws: its solid texels in the opaque pass, its see-through ones with their blend.
@@ -7783,29 +7988,46 @@ struct ItemShape<'a> {
     picture: &'a str,
 }
 
-/// An effect as two triangles in the world (a first form: one draw each), facing the camera where it is a sprite or a
-/// streak, lying on its corners where it is a decal. A sprite is centred on its place, or drawn from it down and right
-/// where the game drew it so; a band of the game's depth rule gives its picture, its size and its texels.
-fn item_shape<'a>(item: &'a Item, camera: &engine::scene::Camera, rows: &[[f32; 4]; 3], fire: Option<(FireLook, [f32; 3])>) -> ItemShape<'a> {
-    // A flake of a fire drawn at another size than the game's: its place and side as that size draws them.
-    let shape = match (item.shape, fire) {
+/// The scene's view and the game's screen pixel its question names (`Frame::sight`); none: nothing asked, or its place
+/// is not on the screen.
+fn asked_at(frame: &Frame) -> Option<([[f32; 4]; 3], camera::GamePixel)> {
+    let (probe, rows) = frame.sight.zip(camera::world_to_view(&frame.camera))?;
+    camera::GamePixel::at(&frame.camera, &rows, probe.place).map(|pixel| (rows, pixel))
+}
+
+/// An effect's shape: a flake of a fire drawn at another size than the game's, its place and side as that size draws them.
+fn sized_shape(item: &Item, fire: Option<(FireLook, [f32; 3])>) -> Shape {
+    match (item.shape, fire) {
         (Shape::Sprite { place, size, places, from_corner }, Some((look, foot))) => {
             let (place, size) = look.sized(place, size, foot);
             Shape::Sprite { place, size, places, from_corner }
         }
         (shape, _) => shape,
-    };
-    let centre = match shape {
+    }
+}
+
+/// The band of the game's depth rule an effect of shape `shape` is drawn by (`Item::bands`), and the depth of its middle.
+fn item_band<'a>(item: &'a Item, shape: &Shape, rows: &[[f32; 4]; 3]) -> Option<(&'a Band, f32)> {
+    let bands = item.bands.as_ref()?;
+    let centre = match *shape {
         Shape::Sprite { place, .. } => place,
         Shape::Streak { from, to, .. } => scale(add3(from, to), 0.5),
         Shape::Decal { corners, .. } | Shape::Shaded { corners, .. } => scale(corners.iter().fold([0.0; 3], |s, c| add3(s, *c)), 0.25),
     };
     let depth = camera::in_view(rows, centre)[2];
-    let band = item.bands.as_ref().and_then(|b| b.at(depth));
-    let picture = band.map_or(item.picture.as_str(), |b| b.picture.as_str());
+    bands.at(depth).map(|band| (band, depth))
+}
+
+/// An effect as two triangles in the world (a first form: one draw each), facing the camera where it is a sprite or a
+/// streak, lying on its corners where it is a decal. A sprite is centred on its place, or drawn from it down and right
+/// where the game drew it so; a band of the game's depth rule gives its picture, its size and its texels.
+fn item_shape<'a>(item: &'a Item, camera: &engine::scene::Camera, rows: &[[f32; 4]; 3], fire: Option<(FireLook, [f32; 3])>) -> ItemShape<'a> {
+    let shape = sized_shape(item, fire);
+    let band = item_band(item, &shape, rows);
+    let picture = band.map_or(item.picture.as_str(), |(b, _)| b.picture.as_str());
     // A band's size in lines of the logical screen, as metres at the item's depth.
-    let banded = band.filter(|_| camera.distance > 0.0).map(|b| b.lines * depth.max(0.0) / camera.distance);
-    let band_places = band.and_then(|b| b.places);
+    let banded = band.filter(|_| camera.distance > 0.0).map(|(b, depth)| b.lines * depth.max(0.0) / camera.distance);
+    let band_places = band.and_then(|(b, _)| b.places);
     let (right, down, ahead) = (camera_axis(camera, 0), camera_axis(camera, 1), camera_axis(camera, 2));
     let toward = scale(ahead, -1.0);
     let (corners, places, normal, shades) = match shape {
@@ -8697,6 +8919,84 @@ mod laid_check;
 mod tests {
     use super::*;
 
+    /// `PlanesByCell` finds every two planes that touch, in one cell or in two side by side, once, and no others: as
+    /// each plane asked against each finds them.
+    #[test]
+    fn the_planes_that_touch_are_all_found_once() {
+        let mut n = 7u32;
+        let mut next = |of: u32| {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (n >> 12) % of
+        };
+        let mut put = |cells: &mut PlanesByCell, count: usize, wide: u32| {
+            cells.clear();
+            for _ in 0..count {
+                // Floors and walls, turned either way or by a hair, a few cells apart, wide or small, some edge to edge.
+                let hair = [0.0, 0.0, 0.008, 0.02][next(4) as usize];
+                let turned: [f32; 3] = [[hair, 1.0, 0.0], [1.0, 0.0, hair], [0.0, hair, 1.0]][next(3) as usize];
+                let normal = turned.map(|v| if next(2) == 0 || v == 0.0 { v } else { -v });
+                let offset = next(9) as f32 * resources::IN_PLANE * 0.75 - 0.0007;
+                let low: [f32; 3] = std::array::from_fn(|_| next(wide) as f32 * 0.25 - 2.0);
+                let size: [f32; 3] = std::array::from_fn(|_| next(if wide > 8 { 5 } else { 9 }) as f32 * 0.25);
+                let flat = turned.iter().position(|&v| v == 1.0).expect("one way");
+                let bounds = std::array::from_fn(|k| match k % 3 {
+                    a if a == flat => 0.5,
+                    a if k < 3 => low[a],
+                    a => low[a] + size[a],
+                });
+                cells.put(normal, offset, bounds, next(4) > 0);
+            }
+            cells.sort();
+        };
+        let near = |a: &Plane, b: &Plane| cells_near(a.normal, a.offset).contains(&resources::plane_key(b.normal, b.offset)) && a.touches(b);
+        let (mut one, mut two) = (PlanesByCell::default(), PlanesByCell::default());
+        let (mut found, mut beside) = (0, 0);
+        for (count, other, wide) in [(0, 5, 4), (1, 1, 1), (2, 0, 1), (900, 40, 6), (900, 400, 40), (60, 900, 12)] {
+            put(&mut one, count, wide);
+            put(&mut two, other, wide);
+            let mut got = Vec::new();
+            one.touching(|a, b| got.push((a, b)));
+            let mut want: Vec<_> = (0..count).flat_map(|a| (a + 1..count).map(move |b| (a, b))).filter(|&(a, b)| one.planes[a].asks && near(&one.planes[a], &one.planes[b])).collect();
+            got.sort_unstable();
+            want.sort_unstable();
+            assert_eq!(got, want);
+            found += got.len();
+            beside += got.iter().filter(|&&(a, b)| resources::offset_cell(one.planes[a].offset) != resources::offset_cell(one.planes[b].offset)).count();
+            let mut got = Vec::new();
+            one.touching_those_of(&two, |a, b| got.push((a, b)));
+            let mut want: Vec<_> = (0..count).flat_map(|a| (0..other).map(move |b| (a, b))).filter(|&(a, b)| near(&one.planes[a], &two.planes[b])).collect();
+            got.sort_unstable();
+            want.sort_unstable();
+            assert_eq!(got, want);
+            found += got.len();
+        }
+        assert!(found > 1000 && beside > 100, "{found} {beside}");
+    }
+
+    /// A box placed by its ends (`rows_box`) is the box of its eight corners placed, number for number.
+    #[test]
+    fn a_placed_box_is_its_corners_box() {
+        let mut n = 7u32;
+        let mut next = |wide: f32| {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((n >> 8) as f32 / 8_388_608.0 - 1.0) * wide
+        };
+        for _ in 0..20_000 {
+            let rows: [[f32; 4]; 3] = std::array::from_fn(|_| [next(1.0), next(1.0), next(1.0), next(300.0)]);
+            let (a, b): ([f32; 3], [f32; 3]) = (std::array::from_fn(|_| next(20.0)), std::array::from_fn(|_| next(20.0)));
+            let bounds: [f32; 6] = std::array::from_fn(|k| if k < 3 { a[k].min(b[k]) } else { a[k - 3].max(b[k - 3]) });
+            let corners: [_; 8] = std::array::from_fn(|k| camera::in_view(&rows, [bounds[if k & 1 == 0 { 0 } else { 3 }], bounds[if k & 2 == 0 { 1 } else { 4 }], bounds[if k & 4 == 0 { 2 } else { 5 }]]));
+            assert_eq!(rows_box(&rows, &bounds), box_of(corners.map(|c: [f32; 3]| [c[0], c[1], c[2], c[0], c[1], c[2]]).iter()));
+        }
+    }
+
+    /// `rising` keeps the order of the numbers it is given.
+    #[test]
+    fn a_rising_number_keeps_the_order() {
+        let ordered = [f32::NEG_INFINITY, -1e30, -2.5, -2.0, -1e-30, 0.0, 1e-30, 0.75, 0.750_001, 3e9, f32::INFINITY];
+        assert!(ordered.windows(2).all(|w| rising(w[0]) < rising(w[1])));
+    }
+
     thread_local! {
         /// (For the tests) Stages this thread made the old way, counted with the real ones (`old_way_here`).
         pub(super) static OLD_WAY_HERE: Cell<u64> = const { Cell::new(0) };
@@ -8842,10 +9142,7 @@ mod tests {
     #[ignore]
     fn sets_behind_are_made_a_batch_at_a_time_only_on_the_quiet_screens() {
         use std::time::{Duration, Instant};
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: wgpu::Backends::METAL, ..Default::default() });
-        let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, force_fallback_adapter: false, compatible_surface: None };
-        let adapter = crate::device::block_on(instance.request_adapter(&options)).expect("the card answers").expect("an adapter");
-        let mut r = Renderer::new(Gpu::open(&adapter).expect("the card opens"), None);
+        let mut r = Renderer::new(Gpu::headless().expect("the card opens"), None);
         let (out, format) = ([2704, 1696], wgpu::TextureFormat::Rgba16Float);
         // (The looks as the Lighting and Grounding rows give them: the Native look's, per-pixel lighting and grounding.)
         let settings = |label: &str, picture: engine::picture::Picture| Settings {
@@ -9026,10 +9323,7 @@ mod tests {
     #[ignore]
     fn the_switched_settings_sets_are_kept_whoever_asked_them_first() {
         use std::time::{Duration, Instant};
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: wgpu::Backends::METAL, ..Default::default() });
-        let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, force_fallback_adapter: false, compatible_surface: None };
-        let adapter = crate::device::block_on(instance.request_adapter(&options)).expect("the card answers").expect("an adapter");
-        let mut r = Renderer::new(Gpu::open(&adapter).expect("the card opens"), None);
+        let mut r = Renderer::new(Gpu::headless().expect("the card opens"), None);
         r.set_looks_aside(true);
         let (out, format) = ([2704, 1696], wgpu::TextureFormat::Rgba16Float);
         let settings = |label: &str, picture: engine::picture::Picture| Settings {

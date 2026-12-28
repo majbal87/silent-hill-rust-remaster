@@ -1,0 +1,5 @@
+SPIRV-Tools, of the Khronos Group: a part of Microsoft's shader compiler (dxcompiler.dll beside the game).
+licence: Apache-2.0
+from: https://github.com/KhronosGroup/SPIRV-Tools, its own LICENSE as at commit b2033ea811c6c0150982b114c3cf4d3139c65fee,
+  the one the compiler's makers build version 1.9.2602.24 with (external/SPIRV-Tools of
+  https://github.com/microsoft/DirectXShaderCompiler at the tag v1.9.2602.24).

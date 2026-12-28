@@ -19,7 +19,7 @@ platform = { package = "engine-platform", path = "../engine/platform" }
 gpu = { package = "engine-gpu", path = "../engine/gpu" }
 engine-sound = { path = "../engine/sound" }
 # The same wgpu as the renderer's: the window's surface and the offscreen picture's format.
-wgpu = { version = "=25.0.2", default-features = false, features = ["metal", "wgsl"] }
+wgpu = { version = "=25.0.2", default-features = false, features = ["wgsl"] }
 # The X note's word in the system's font (Version 1's note drawing).
 ab_glyph = "0.2.32"
 # The headless run's pictures, and the paper maps' finer ones (made_maps.rs).
@@ -34,5 +34,9 @@ metal = "=0.31.0"
 # The readout's numbers (readout.rs): macmon as a library, its own reading of the Mac's counters (the card's share and
 # speed, the processor's, the memory, the watts), without its terminal app. MIT (vladkens): its notice ships with the app.
 macmon = { version = "=0.12.2", default-features = false }
-# The readout's thread set below the game's (the system's utility class).
+# The readout's thread set below the game's (the system's utility class); what may be written to (uninstall.rs).
 libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# The readout's numbers there (readout/windows.rs): what Windows and the card's driver tell of this PC.
+engine-machine = { path = "../engine/machine" }

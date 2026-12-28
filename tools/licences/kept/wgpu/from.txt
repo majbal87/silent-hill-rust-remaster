@@ -1,7 +1,8 @@
 The libraries of the wgpu project whose packages carry no notice file.
 library: naga
 library: wgpu-core-deps-apple
+library: wgpu-core-deps-windows-linux-android
 licence: MIT OR Apache-2.0
 from: https://github.com/gfx-rs/wgpu, the repository's own LICENSE.MIT and LICENSE.APACHE as at commit
   060a779fc5f56560215ea84bda70278cbbd31e72 (the one naga 25.0.1 names; the same two files at 8c2c2ce2, the one
-  wgpu-core-deps-apple 25.0.0 names, and in the project's packages that do carry them).
+  wgpu-core-deps-apple and wgpu-core-deps-windows-linux-android 25.0.0 name, and in the project's packages that do carry them).

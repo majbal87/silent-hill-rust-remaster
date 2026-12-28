@@ -27,7 +27,7 @@
 //! name. `Moments` decides the moments from the watched names, frame by frame; `moment_line` writes one line.
 
 use std::fmt::Write as _;
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -493,7 +493,13 @@ enum Node<'a> {
 struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
+    /// How many structs and lists it is inside of now.
+    depth: usize,
 }
+
+/// How deep a record's structs and lists go at the most (ours: of the 23,570 records of a prepared game none goes past
+/// 9). A file made to go on inward would use up the thread's stack, which ends the program.
+const DEEPEST: usize = 32;
 
 impl<'a> Parser<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
@@ -534,6 +540,16 @@ impl<'a> Parser<'a> {
     }
 
     fn node(&mut self) -> Result<Node<'a>, String> {
+        if self.depth > DEEPEST {
+            return Err(format!("structs and lists more than {DEEPEST} deep"));
+        }
+        self.depth += 1;
+        let node = self.node_here();
+        self.depth -= 1;
+        node
+    }
+
+    fn node_here(&mut self) -> Result<Node<'a>, String> {
         match self.byte()? {
             TAG_STRUCT => {
                 let n = self.count_of(2)?;
@@ -780,6 +796,12 @@ pub fn encode(record: &mut dyn Named) -> io::Result<Vec<u8>> {
 
 /// Reads a record's whole file (as `encode` makes it) into `record`, field by field by name.
 pub fn decode_into(record: &mut dyn Named, file: &[u8]) -> io::Result<()> {
+    decode_up_to(record, file, u64::MAX)
+}
+
+/// The same for a file that may be a stranger's: refused when its body unpacks to more than `most` bytes (a small file
+/// can be made to unpack to more than the computer's memory), no more than that ever unpacked.
+fn decode_up_to(record: &mut dyn Named, file: &[u8], most: u64) -> io::Result<()> {
     let head = MARK.len() + 4;
     if file.len() < head || &file[..MARK.len()] != MARK {
         return Err(bad_data("not a record file"));
@@ -790,8 +812,14 @@ pub fn decode_into(record: &mut dyn Named, file: &[u8]) -> io::Result<()> {
             "a record of format version {version}; this engine reads version {FORMAT_VERSION} (convert the disc again)"
         )));
     }
-    let body = zstd::stream::decode_all(&file[head..]).map_err(|e| bad_data(format!("a damaged record: {e}")))?;
-    let mut parser = Parser { bytes: &body, at: 0 };
+    let mut body = Vec::new();
+    zstd::stream::Decoder::new(&file[head..])
+        .and_then(|packed| packed.take(most.saturating_add(1)).read_to_end(&mut body))
+        .map_err(|e| bad_data(format!("a damaged record: {e}")))?;
+    if body.len() as u64 > most {
+        return Err(bad_data(format!("a record that unpacks to more than {most} bytes")));
+    }
+    let mut parser = Parser { bytes: &body, at: 0, depth: 0 };
     let root = parser.node().map_err(|e| bad_data(format!("a damaged record: {e}")))?;
     if parser.at != body.len() {
         return Err(bad_data("a damaged record: bytes after its end"));
@@ -814,6 +842,13 @@ pub fn decode_into(record: &mut dyn Named, file: &[u8]) -> io::Result<()> {
 pub fn decode<T: Named + Default>(file: &[u8]) -> io::Result<T> {
     let mut record = T::default();
     decode_into(&mut record, file)?;
+    Ok(record)
+}
+
+/// As `decode`, for a file that may be a stranger's: its body no more than `most` bytes (`decode_up_to`).
+pub fn decode_within<T: Named + Default>(file: &[u8], most: u64) -> io::Result<T> {
+    let mut record = T::default();
+    decode_up_to(&mut record, file, most)?;
     Ok(record)
 }
 
@@ -992,6 +1027,30 @@ mod tests {
     use super::*;
 
     // ---- Records ----
+
+    /// A record file of the body `body`, whatever it holds.
+    fn file_with(body: &[u8]) -> Vec<u8> {
+        [&MARK[..], &FORMAT_VERSION.to_le_bytes(), &zstd::stream::encode_all(body, LEVEL).unwrap()].concat()
+    }
+
+    /// A small file made to unpack to very much, and one whose lists go on inward, are refused as damaged ones are; a
+    /// record of the very size allowed is read.
+    #[test]
+    fn a_file_made_to_do_harm_is_refused() {
+        let file = encode(&mut Every::default()).unwrap();
+        let body = zstd::stream::decode_all(&file[MARK.len() + 4..]).unwrap().len() as u64;
+        assert_eq!(decode_within::<Every>(&file, body).unwrap(), Every::default());
+        assert!(decode_within::<Every>(&file, body - 1).is_err());
+        let large = file_with(&vec![0; 64 << 20]);
+        assert!(large.len() < 1 << 14);
+        let refused = |file: &[u8]| decode_within::<Every>(file, 1 << 16).unwrap_err().to_string();
+        assert!(refused(&large).contains("unpacks to more"));
+        // (A struct of one field with no name, holding a list of one list of one list, and on.)
+        let deep = |n: usize| [vec![TAG_STRUCT, 1, 0], [TAG_LIST, 1].repeat(n), vec![Kind::U8 as u8, 7]].concat();
+        assert!(refused(&file_with(&deep(20_000))).contains("deep"));
+        assert!(decode::<Every>(&file_with(&deep(100_000))).is_err());
+        assert!(decode::<Every>(&file_with(&deep(DEEPEST - 1))).is_ok());
+    }
 
     #[derive(Clone, Debug, Default, PartialEq)]
     struct Every {

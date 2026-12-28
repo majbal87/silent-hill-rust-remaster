@@ -26,7 +26,7 @@ mod conv;
 mod device;
 mod layer_observer;
 pub mod programs;
-mod reads;
+use crate::reads;
 mod surface;
 mod time;
 

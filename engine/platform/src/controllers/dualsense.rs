@@ -140,7 +140,7 @@ pub fn crc32(parts: &[&[u8]]) -> u32 {
 }
 
 /// A connected DualSense, opened shared, and the motors last sent.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub struct Reports {
     device: hidapi::HidDevice,
     link: Link,
@@ -150,9 +150,10 @@ pub struct Reports {
     lit: bool,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 impl Reports {
     /// The first DualSense connected, opened shared (none: none connected, or it would not open).
+    #[cfg(target_os = "macos")]
     pub fn open() -> Result<Reports, String> {
         let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
         // Shared, never seized: the Game Controller framework keeps reading the controller.
@@ -172,6 +173,15 @@ impl Reports {
         let link = Link::new(bluetooth, update);
         eprintln!("[rumble] DualSense over {}, firmware update {update:04X}", if bluetooth { "Bluetooth" } else { "cable" });
         Ok(Reports { device, link, seq: 0, sent: None, lit: false })
+    }
+
+    /// The DualSense at `place` (Windows; the reader found it), opened shared, as Windows opens it.
+    #[cfg(windows)]
+    pub fn open_at(place: &windows_side::Place) -> Result<Reports, String> {
+        let device = place.open()?;
+        let update = windows_side::firmware(&device);
+        eprintln!("[rumble] DualSense over {}, firmware update {update:04X}", place.link());
+        Ok(Reports { device, link: Link::new(place.bluetooth, update), seq: 0, sent: None, lit: false })
     }
 
     /// Plays `s` (sent only when the motors' bytes change). An error: the controller is gone.
@@ -196,12 +206,16 @@ impl Reports {
 
     fn write(&mut self, c: &[u8; 47]) -> Result<(), String> {
         let report = output_report(self.link, self.seq, c);
+        #[cfg(windows)]
+        windows_side::guard(&report)?;
         self.seq = (self.seq + 1) & 0x0F;
         self.device.write(&report).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// A haptics report (Bluetooth's 32h) as it is.
     pub fn haptics(&mut self, report: &[u8]) -> Result<(), String> {
+        #[cfg(windows)]
+        windows_side::guard(report)?;
         self.device.write(report).map(|_| ()).map_err(|e| e.to_string())
     }
 
@@ -215,6 +229,11 @@ impl Reports {
         let _ = self.send((0, 0), back);
     }
 }
+
+/// Windows' side: where a DualSense is, and the guard before every report.
+#[cfg(windows)]
+#[path = "win/report.rs"]
+pub mod windows_side;
 
 #[cfg(test)]
 mod tests {

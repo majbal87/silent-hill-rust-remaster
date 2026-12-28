@@ -1,0 +1,7 @@
+The libraries of the gpu-descriptor project (Windows: Vulkan's lists of resources), whose packages carry no notice file.
+library: gpu-descriptor
+library: gpu-descriptor-types
+licence: MIT OR Apache-2.0
+from: https://github.com/zakarumych/gpu-descriptor, the repository's own license/MIT and license/APACHE as at commit
+  bb28b4e55b742e0ea3e7a0968e7ee6287ba0e06a (the one gpu-descriptor 0.3.2 names; the same two files at 9f2fb954, the one
+  gpu-descriptor-types 0.2.0 names).

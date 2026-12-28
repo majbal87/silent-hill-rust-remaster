@@ -17,7 +17,8 @@
 //! - `device::Device` plays the renderer on the system's output (nothing in the tests opens it). While the Mac does
 //!   not show the game's window and its steps have stopped, the sound stands still with the game (`hold`). The Mac
 //!   moves the stream to whatever output becomes the default by itself; a device that stops playing for good is
-//!   opened again by the keeper, which plays the steps on unheard meanwhile.
+//!   opened again by the keeper, which plays the steps on unheard meanwhile. On Windows the way out is our own (`win`),
+//!   and the keeper takes the stream over to the PC's output when that changes.
 //! - `exact` is Sound: Original made exactly: the console's own sound rules in whole numbers at 44,100, driven by
 //!   commands stamped with the sample each takes effect at; Version 1's kept traces through it give Version 1's sound
 //!   bit for bit (its test `trace`). Its own crate (engine/sound-exact), without the device, so the game can own one.
@@ -51,6 +52,8 @@ pub mod reverb;
 pub mod ring;
 pub mod steps;
 pub mod wav;
+#[cfg(windows)]
+mod win;
 
 pub use engine_sound_exact as exact;
 pub use kernel::Kernel;

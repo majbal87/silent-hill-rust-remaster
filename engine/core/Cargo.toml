@@ -16,4 +16,8 @@ serde_json.workspace = true
 # The local date a save's file was written (save_files.rs), as the computer's clock and time zone have it.
 libc.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# A save of settings.txt put in place without losing another program's (settings.rs `swap_in`).
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [features]
