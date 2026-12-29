@@ -11,7 +11,9 @@ I tried to make the game I remembered, not the one I actually had.
 
 ### [Mac: download Silent Hill Rust Remaster 1.5.1 (.dmg)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1.dmg)
 
-### [Windows: download Silent Hill Rust Remaster 1.5.1 (.zip)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1-Windows.zip)
+### [Windows: download Silent Hill Rust Remaster 1.5.1 (setup)](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1-Setup.exe)
+
+On Windows the same app also comes [as a folder](https://github.com/majbal87/silent-hill-rust-remaster/releases/download/v1.5.1/Silent-Hill-Rust-Remaster-1.5.1-Windows.zip), with nothing to install.
 
 If you only want to play, one of these downloads is all you need; you don't need the source code. Both apps are built by
 GitHub Actions from the source in this repository, and GitHub signs a record of each build, so anyone can check where a
@@ -33,7 +35,7 @@ You'll need a Mac with Apple Silicon and macOS 14 or later.
 
 **On Windows**
 
-1. Download the zip above, unzip it, and open Silent Hill Rust Remaster inside the folder.
+1. Download the setup above and run it.
 2. Windows will warn you, because the app isn't signed. Click More info, then Run anyway.
    The guide inside the download, How to install and play, shows it.
 3. Point it at your own copy of the game. You only do this once: it builds everything it needs from that, and then
