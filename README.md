@@ -102,7 +102,8 @@ I remembered was the old CRT. It hid a lot: the low resolution, the low frame ra
 screen you see all of it. The blacks look grey, the loading is slow, and there's no menu to go back to the title.
 
 The first versions turned the decompilation's C into Rust and added a few features on top, but underneath, the game
-still ran on a modelled PlayStation. In the end it was a fancy emulation, and I wasn't satisfied with that.
+still ran on a modelled PlayStation. In the end those first versions of mine were a fancy emulation, and I wasn't
+satisfied with that.
 
 So it grew from playing a game into remastering one and fine-tuning it. The heavy work was in November. I started over
 to make it fully native and tried different ways of porting it until one really worked. That gave it a real 3D engine
@@ -166,10 +167,11 @@ top of it meant:
 - and at the end, two weeks of optimizing and fixing bugs, about 1,800 automated tests in this tree, and the whole game
   replayed and compared before each release.
 
-There are other ports of the game too. [SH1PC](https://github.com/SlickAmogus/sh1pc) was made for Windows first, with
-Linux and macOS builds in progress, and it runs the decompilation's C code on a layer that re-creates the PlayStation's
-libraries. This one goes a different way: there's no PlayStation layer underneath, the rules are in Rust, and it runs
-on an engine written for the Mac.
+There are other ports of the game too. [SH1PC](https://github.com/SlickAmogus/sh1pc) was made for Windows first, and it
+has Linux and macOS builds too. Thank you for that, and kudos for the many features it adds.
+
+Our goal is completely different: to keep the game the way people remember it. Our rules are entirely rewritten in
+Rust, and it runs on a completely new native engine, the SH Rust Engine.
 
 I never wanted only a port that plays. I wanted a polished one, so the look, the sound and the feel of the controller
 were tuned scene by scene, and every addition was checked against the original so the game itself stays the game.
